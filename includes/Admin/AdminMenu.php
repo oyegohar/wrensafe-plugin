@@ -174,8 +174,10 @@ class AdminMenu {
 
 			list( $menu_title, , $capability ) = $page;
 			$page_title                        = $menu_title;
+			$is_new                            = current_user_can( $capability ) && NewFeatures::for_page( $slug );
 
-			if ( 'wrensafe-browser' === $slug && $backup_count > 0 ) {
+			// Until a new feature's page is opened its "New" label stands in for the count: both don't fit the menu.
+			if ( 'wrensafe-browser' === $slug && $backup_count > 0 && ! $is_new ) {
 				// Inline count pill (Issue 09) — styled globally by
 				// enqueue_badge_styles() so it renders correctly on every admin
 				// screen, vertically centered next to the menu text.
@@ -202,7 +204,7 @@ class AdminMenu {
 					esc_attr( $mark['label'] ),
 					esc_html( $mark['text'] )
 				);
-			} elseif ( current_user_can( $capability ) && NewFeatures::for_page( $slug ) ) {
+			} elseif ( $is_new ) {
 				// Something this release added, until the user has opened it.
 				$menu_title .= ' <span class="wpbp-menu-badge is-new">' . esc_html__( 'New', 'wrensafe' ) . '</span>';
 			}

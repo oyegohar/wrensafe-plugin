@@ -47,32 +47,35 @@ class ManifestBuilder {
 		$uploads = wp_upload_dir();
 
 		return array(
-			'site_url'        => home_url(),
+			'site_url'         => home_url(),
 			// Backward-compatible additions (Issue 08): the full set of source
 			// URLs/paths a cross-site restore must rewrite to the destination's
 			// values so the destination site keeps its own domain and paths.
-			'site_url_option' => site_url(),
-			'uploads_baseurl' => (string) ( $uploads['baseurl'] ?? '' ),
-			'uploads_basedir' => (string) ( $uploads['basedir'] ?? '' ),
-			'abspath'         => trailingslashit( Paths::root() ),
-			'content_dir'     => Paths::content_dir(),
+			'site_url_option'  => site_url(),
+			'uploads_baseurl'  => (string) ( $uploads['baseurl'] ?? '' ),
+			'uploads_basedir'  => (string) ( $uploads['basedir'] ?? '' ),
+			'abspath'          => trailingslashit( Paths::root() ),
+			'content_dir'      => Paths::content_dir(),
 			// Where this site keeps its plugins, must-use plugins and themes,
 			// so a restore onto a site with another folder layout puts every
 			// file in the destination's matching folder (FileRestorer).
-			'plugins_dir'     => Paths::plugins_dir(),
-			'mu_plugins_dir'  => Paths::mu_plugins_dir(),
-			'themes_dir'      => Paths::themes_dir(),
-			'site_name'       => get_bloginfo( 'name' ),
-			'wp_version'      => get_bloginfo( 'version' ),
-			'php_version'     => PHP_VERSION,
-			'mysql_version'   => $wpdb->db_version(),
-			'table_prefix'    => $wpdb->prefix,
-			'is_multisite'    => is_multisite(),
-			'file_count'      => $context['file_count'] ?? 0,
-			'total_size'      => $context['total_size'] ?? 0,
-			'tables_exported' => $context['tables_exported'] ?? 0,
-			'note'            => $context['note'] ?? '',
-			'tag'             => $context['tag'] ?? '',
+			'plugins_dir'      => Paths::plugins_dir(),
+			'mu_plugins_dir'   => Paths::mu_plugins_dir(),
+			'themes_dir'       => Paths::themes_dir(),
+			'site_name'        => get_bloginfo( 'name' ),
+			'wp_version'       => get_bloginfo( 'version' ),
+			// When the backup was started. Another one: WordPress was updated meanwhile, so the backup can have files
+			// of both (RestoreManager::core_version()).
+			'wp_version_start' => (string) ( $context['wp_version_start'] ?? get_bloginfo( 'version' ) ),
+			'php_version'      => PHP_VERSION,
+			'mysql_version'    => $wpdb->db_version(),
+			'table_prefix'     => $wpdb->prefix,
+			'is_multisite'     => is_multisite(),
+			'file_count'       => $context['file_count'] ?? 0,
+			'total_size'       => $context['total_size'] ?? 0,
+			'tables_exported'  => $context['tables_exported'] ?? 0,
+			'note'             => $context['note'] ?? '',
+			'tag'              => $context['tag'] ?? '',
 		);
 	}
 

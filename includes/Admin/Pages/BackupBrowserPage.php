@@ -58,6 +58,7 @@ class BackupBrowserPage extends AbstractPage {
 				<?php esc_html_e( 'Local backups', 'wrensafe' ); ?>
 				<span class="wpbp-count-badge" id="wpbp-backup-count-badge" aria-label="<?php echo esc_attr( sprintf( /* translators: %d: number of completed backups */ _n( '%d completed backup', '%d completed backups', $completed_count, 'wrensafe' ), $completed_count ) ); ?>"><?php echo esc_html( (string) $completed_count ); ?></span>
 			</h2>
+			<?php \WPBP\Backup\FolderBackups::render( 'browser' ); ?>
 			<?php if ( empty( $backups ) ) : ?>
 				<p><?php esc_html_e( 'No backups yet. Create one from the Create Backup page.', 'wrensafe' ); ?></p>
 			<?php else : ?>

@@ -86,6 +86,8 @@ class CronHandler {
 		( new ScheduleManager() )->process_due_schedules();
 		$this->cleanup_old_incrementals();
 		TransferServer::cleanup_abandoned_sessions();
+		\WPBP\Restore\RestoreManager::sweep_decrypted_copies();
+		\WPBP\Remote\FtpTarget::sweep_marks();
 
 		// Schedules can also change without Wrensafe's screens (a restored
 		// database, an add-on), so check the recurrence on every tick.

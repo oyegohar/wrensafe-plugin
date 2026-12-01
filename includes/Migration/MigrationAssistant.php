@@ -11,6 +11,7 @@
 
 namespace WPBP\Migration;
 
+use WPBP\Utils\Logger;
 use WPBP\Utils\ServerInfo;
 
 defined( 'ABSPATH' ) || exit;
@@ -36,6 +37,19 @@ class MigrationAssistant {
 	const READINESS_MAX_AGE = 86400;
 
 	/**
+	 * Seconds the folder sizes may take: on a page view that runs the scan (the Dashboard, System Info), and when you
+	 * scan in the Migration Assistant. Past it the sizes counted so far are used (a lower bound) and the scan says so.
+	 */
+	const SIZE_BUDGET_PAGE = 3;
+	const SIZE_BUDGET_SCAN = 15;
+
+	/** When counting folder sizes stops (microtime). */
+	private float $size_deadline = 0.0;
+
+	/** Whether counting folder sizes stopped at its time limit. */
+	private bool $size_partial = false;
+
+	/**
 	 * The one migration readiness score Wrensafe shows: the Dashboard, System Info and the Migration Assistant all use
 	 * its latest scan. With no scan yet, or one over a day old, the scan runs again here (quick: server limits, sizes
 	 * from the database and a few folder levels) and is saved, so the Migration Assistant shows the same result.
@@ -46,9 +60,21 @@ class MigrationAssistant {
 		$latest = self::latest_result();
 
 		if ( null === $latest || (int) ( $latest['scanned_at'] ?? 0 ) < time() - self::READINESS_MAX_AGE ) {
+			$why       = null === $latest ? 'no scan yet' : 'the last scan was over a day old';
+			$started   = microtime( true );
 			$assistant = new self();
-			$scan      = $assistant->scan();
+			$scan      = $assistant->scan( self::SIZE_BUDGET_PAGE );
 			$latest    = self::save_latest_result( $scan, $assistant->recommend( $scan ) );
+
+			Logger::info(
+				sprintf(
+					'migration_readiness_scanned: %s, so this page view scanned the site for the readiness score (%.1f s%s); score %d.',
+					$why,
+					microtime( true ) - $started,
+					empty( $scan['sizes_partial'] ) ? '' : ', folder sizes stopped at the time limit',
+					(int) ( $latest['recommend']['score'] ?? 0 )
+				)
+			);
 		}
 
 		return array(
@@ -124,11 +150,21 @@ class MigrationAssistant {
 	 *     ssl_enabled:bool,
 	 * }
 	 */
-	public function scan(): array {
+	public function scan( int $size_budget = self::SIZE_BUDGET_SCAN ): array {
 		global $wpdb;
 
-		$site_size    = $this->estimate_site_size();
-		$upload_size  = $this->estimate_uploads_size();
+		// The uploads first, with half the time (the Migration Assistant shows their size), then the whole site.
+		$started             = microtime( true );
+		$this->size_deadline = $started + max( 1, $size_budget ) / 2;
+		$this->size_partial  = false;
+		$upload_size         = $this->estimate_uploads_size();
+		$uploads_partial     = $this->size_partial;
+
+		$this->size_deadline = $started + max( 1, $size_budget );
+		$this->size_partial  = false;
+		$site_size           = $this->estimate_site_size();
+		$site_partial        = $this->size_partial;
+
 		$db_size      = $this->db_size_bytes();
 		$large_tables = $this->large_tables();
 
@@ -151,6 +187,9 @@ class MigrationAssistant {
 			'wp_version'         => ServerInfo::wordpress_version(),
 			'php_version'        => ServerInfo::php_version(),
 			'ssl_enabled'        => ServerInfo::ssl_enabled(),
+			// A folder size stopped at its time limit: it is at least this.
+			'sizes_partial'      => $uploads_partial || $site_partial,
+			'uploads_partial'    => $uploads_partial,
 		);
 	}
 
@@ -381,12 +420,17 @@ class MigrationAssistant {
 	}
 
 	private function estimate_site_size(): int {
-		$size = 0;
+		$root    = \WPBP\Utils\Paths::root();
+		$content = \WPBP\Utils\Paths::content_dir();
+		$size    = 0;
 
-		foreach ( array( \WPBP\Utils\Paths::root(), \WPBP\Utils\Paths::content_dir() ) as $dir ) {
-			if ( is_dir( $dir ) ) {
-				$size += $this->directory_size( $dir, 3 );
-			}
+		// The content folder is counted once, on its own, also when it sits inside the WordPress folder.
+		if ( is_dir( $root ) ) {
+			$size += $this->directory_size( $root, 3, $content );
+		}
+
+		if ( is_dir( $content ) && $content !== $root ) {
+			$size += $this->directory_size( $content, 3 );
 		}
 
 		return $size;
@@ -398,10 +442,11 @@ class MigrationAssistant {
 	}
 
 	/**
-	 * Estimate directory size without recursing more than $max_depth levels.
+	 * Estimate directory size without recursing more than $max_depth levels, leaving out the folder $skip, and
+	 * stopping at the scan's time limit (a site with hundreds of thousands of files on slow storage).
 	 */
-	private function directory_size( string $dir, int $max_depth ): int {
-		if ( $max_depth <= 0 || ! is_dir( $dir ) ) {
+	private function directory_size( string $dir, int $max_depth, string $skip = '' ): int {
+		if ( $max_depth <= 0 || ! is_dir( $dir ) || $this->size_partial ) {
 			return 0;
 		}
 
@@ -417,12 +462,21 @@ class MigrationAssistant {
 				continue;
 			}
 
+			if ( microtime( true ) > $this->size_deadline ) {
+				$this->size_partial = true;
+				break;
+			}
+
 			$path = $dir . '/' . $entry;
+
+			if ( '' !== $skip && wp_normalize_path( $path ) === $skip ) {
+				continue;
+			}
 
 			if ( is_file( $path ) ) {
 				$size += (int) filesize( $path );
 			} elseif ( is_dir( $path ) ) {
-				$size += $this->directory_size( $path, $max_depth - 1 );
+				$size += $this->directory_size( $path, $max_depth - 1, $skip );
 			}
 		}
 

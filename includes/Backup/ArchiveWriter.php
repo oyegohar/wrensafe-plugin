@@ -104,6 +104,8 @@ class ArchiveWriter {
 					'normalized_table' => $this->strip_prefix( $table, $source_prefix ),
 					'source_prefix'    => $source_prefix,
 					'rows'             => (int) ( $entry['rows'] ?? 0 ),
+					// Of those, rows left out of the dump (this site's keys and salts; since 1.3.1).
+					'secret_rows'      => (int) ( $entry['skipped'] ?? 0 ),
 					'schema_file'      => 'schema/' . $slug . '.schema.sql',
 					'data_file'        => 'data/' . $slug . '.data.sql',
 					'schema_checksum'  => '',
@@ -446,6 +448,7 @@ class ArchiveWriter {
 		$context = array(
 			'archive_filename' => $payload['aw_filename'],
 			'backup_type'      => $type,
+			'wp_version_start' => (string) ( $payload['wp_version'] ?? get_bloginfo( 'version' ) ),
 			'needs_files'      => ! empty( $payload['needs_files'] ),
 			'needs_db'         => ! empty( $payload['needs_db'] ),
 			'file_count'       => $payload['file_count'] ?? 0,
@@ -552,7 +555,8 @@ class ArchiveWriter {
 				'size'               => (int) filesize( $payload['aw_dest'] ),
 				'status'             => 'completed',
 				'source_url'         => home_url(),
-				'wp_version'         => get_bloginfo( 'version' ),
+				// '' when WordPress was updated while this backup was made: no single version in a chain.
+				'wp_version'         => get_bloginfo( 'version' ) === (string) ( $payload['wp_version'] ?? get_bloginfo( 'version' ) ) ? get_bloginfo( 'version' ) : '',
 				'php_version'        => PHP_VERSION,
 				'checksum'           => SliceHash::is_sliced( $checksum ) ? '' : $checksum,
 				'sliced_checksum'    => SliceHash::is_sliced( $checksum ) ? $checksum : '',

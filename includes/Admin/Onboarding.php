@@ -157,7 +157,7 @@ class Onboarding {
 			array(
 				'key'   => 'restore',
 				'title' => __( 'See how a restore works', 'wrensafe' ),
-				'text'  => __( 'You review a backup before anything changes, and a rollback point lets you undo it.', 'wrensafe' ),
+				'text'  => __( 'You review a backup before anything changes, and the database is saved first so you can put it back.', 'wrensafe' ),
 				'url'   => admin_url( 'admin.php?page=wrensafe-import-restore' ),
 				'cta'   => __( 'Open Import / Restore', 'wrensafe' ),
 				'done'  => in_array( 'restore', $state['visited'], true ),
@@ -242,7 +242,7 @@ class Onboarding {
 		$slides = array(
 			array( 'brand', __( 'Welcome to Wrensafe', 'wrensafe' ), __( 'Back up, restore and move this WordPress site, with checks at every step. Nothing on the site changes until you have reviewed it.', 'wrensafe' ) ),
 			array( 'archive', __( 'Back up', 'wrensafe' ), __( 'Back up the whole site, or only the database, files, media, plugins or themes. Each backup is one .wbp file with checksums, and can be encrypted with a password.', 'wrensafe' ) ),
-			array( 'restore', __( 'Restore safely', 'wrensafe' ), __( 'Before a restore you see what’s inside and what will change. A rollback point is saved first, so you can undo it. Backups made by other plugins can be restored too.', 'wrensafe' ) ),
+			array( 'restore', __( 'Restore safely', 'wrensafe' ), __( 'Before a restore you see what’s inside and what will change. The database is saved first, so you can put it back. Backups made by other plugins can be restored too.', 'wrensafe' ) ),
 			array( 'globe', __( 'Move and test', 'wrensafe' ), __( 'Send a backup straight to another site with Direct Migration, let Migration Assistant check the server first, or try changes on a private staging copy.', 'wrensafe' ) ),
 			array( 'calendar', __( 'Stay protected automatically', 'wrensafe' ), __( 'Schedule daily, weekly or monthly backups, back up before updates, and get an email if something fails.', 'wrensafe' ) ),
 		);

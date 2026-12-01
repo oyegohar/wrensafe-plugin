@@ -91,6 +91,22 @@ class BackupManager {
 	 * archive step of a backup with encryption enabled.
 	 */
 	public function process_step( BackupJob $job, string $encryption_password = '' ): void {
+		// One step at a time (AbstractJob::lock_step()): two requests appending to the same
+		// archive would break it, so a retry of a step that is still running answers "busy".
+		if ( ! $job->lock_step() ) {
+			return;
+		}
+
+		try {
+			if ( ! $job->is_finished() ) {
+				$this->run_step( $job, $encryption_password );
+			}
+		} finally {
+			$job->unlock_step();
+		}
+	}
+
+	private function run_step( BackupJob $job, string $encryption_password ): void {
 		$payload = $job->payload();
 		$phase   = $payload['phase'] ?? 'init';
 
@@ -100,12 +116,32 @@ class BackupManager {
 			@set_time_limit( 0 ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.PHP.DiscouragedPHPFunctions.runtime_configuration_set_time_limit, Squiz.PHP.DiscouragedFunctions.Discouraged -- extra time where the host allows it; every step is still time-budgeted.
 		}
 
+		// Cancelled once the backup is made and in the list (its check or its
+		// off-site copy is running): the backup stays, only the rest is skipped.
+		if ( self::is_cancel_requested( $job->id() ) && ! empty( $payload['backup_id'] ) && in_array( $phase, array( 'verify_backup', 'remote_copy' ), true ) ) {
+			$this->clear_cancel();
+
+			if ( 'remote_copy' === $phase ) {
+				$backup = BackupsRepository::find( (int) $payload['backup_id'] );
+				$state  = (array) ( $payload['remote_state'] ?? array() );
+
+				// Nothing saved yet (its first request was cut off): what was started is found by the backup's name.
+				RemoteStorage::abort( array() !== $state || null === $backup ? $state : array( 'name' => (string) $backup['file_name'] ) );
+			}
+
+			unset( $payload['remote_state'] );
+			$payload['destination'] = 'local'; // Nor an add-on's cloud upload (finish()).
+			Logger::warning( 'backup_cancelled_late: job #' . $job->id() . ' was cancelled at phase "' . $phase . '", after backup #' . (int) $payload['backup_id'] . ' was made. The backup was kept; the rest (its check or off-site copy) was skipped.', array(), $job->id() );
+			$this->finish( $job, $payload );
+			return;
+		}
+
 		// Honour a cancellation request at the start of any step. Every phase
 		// before 'record' is safe to cancel — nothing exists yet except temp
 		// files and (during the archive phases) a partial archive, both of
-		// which are deleted here. 'record'/'upload_cloud' run after a completed
-		// backup record exists, so cancellation there is intentionally a no-op.
-		if ( self::is_cancel_requested( $job->id() ) && ! in_array( $phase, array( 'record', 'upload_cloud' ), true ) ) {
+		// which are deleted here. From 'record' on, a completed backup exists
+		// (or is being recorded): its file is never deleted by a cancel.
+		if ( empty( $payload['backup_id'] ) && self::is_cancel_requested( $job->id() ) && ! in_array( $phase, array( 'record', 'upload_cloud' ), true ) ) {
 			$this->clear_cancel();
 			FileSystem::delete_directory( $this->tmp_dir_for_job( $job->id() ) );
 
@@ -209,24 +245,45 @@ class BackupManager {
 				continue;
 			}
 
-			$payload = $job->payload();
-			$phase   = (string) ( $payload['phase'] ?? 'unknown' );
-			$step    = (string) ( $row['current_step'] ?? '' );
-
-			$message = sprintf(
-				/* translators: %s: backup phase the job stopped in */
-				__( 'Backup failed: the job stopped responding during %s (the server likely killed the request — timeout, memory limit, or a fatal error).', 'wrensafe' ),
-				'' !== $step ? $step : $phase
-			);
-
-			$job->mark_failed( $message );
-			Logger::failed( 'backup_stale_job_failed: job #' . $job->id() . ' had no heartbeat for over ' . self::STALE_JOB_MINUTES . ' minutes (phase: ' . $phase . ', step: ' . $step . '); marked failed and cleaned up.', array(), $job->id() );
-
-			// Clean up whatever the dead job left behind.
-			FileSystem::delete_directory( FileSystem::job_tmp_dir( $job->id() ) );
-			if ( ! empty( $payload['aw_dest'] ) && file_exists( $payload['aw_dest'] ) && empty( $payload['backup_id'] ) ) {
-				wp_delete_file( $payload['aw_dest'] );
+			// A step still running (slow storage) holds the job's step lock: it hasn't stopped responding.
+			if ( ! $job->lock_step( 0 ) ) {
+				continue;
 			}
+
+			try {
+				self::fail_stale_job( $job, $row );
+			} finally {
+				$job->unlock_step();
+			}
+		}
+	}
+
+	/** Marks one silent backup failed and removes what it left (its step lock is held). */
+	private static function fail_stale_job( BackupJob $job, array $row ): void {
+		// Read again under the lock: a step that ended just before may have saved it.
+		$fresh = \WPBP\Core\Database\JobsRepository::find( $job->id() );
+
+		if ( ! in_array( $job->status(), array( BackupJob::STATUS_RUNNING, BackupJob::STATUS_PENDING ), true ) || null === $fresh || strtotime( (string) $fresh['updated_at'] ) > strtotime( current_time( 'mysql' ) ) - self::STALE_JOB_MINUTES * MINUTE_IN_SECONDS ) {
+			return;
+		}
+
+		$payload = $job->payload();
+		$phase   = (string) ( $payload['phase'] ?? 'unknown' );
+		$step    = (string) ( $row['current_step'] ?? '' );
+
+		$message = sprintf(
+			/* translators: %s: backup phase the job stopped in */
+			__( 'Backup failed: the job stopped responding during %s (the server likely killed the request — timeout, memory limit, or a fatal error).', 'wrensafe' ),
+			'' !== $step ? $step : $phase
+		);
+
+		$job->mark_failed( $message );
+		Logger::failed( 'backup_stale_job_failed: job #' . $job->id() . ' had no heartbeat for over ' . self::STALE_JOB_MINUTES . ' minutes (phase: ' . $phase . ', step: ' . $step . '); marked failed and cleaned up.', array(), $job->id() );
+
+		// Clean up whatever the dead job left behind.
+		FileSystem::delete_directory( FileSystem::job_tmp_dir( $job->id() ) );
+		if ( ! empty( $payload['aw_dest'] ) && file_exists( $payload['aw_dest'] ) && empty( $payload['backup_id'] ) ) {
+			wp_delete_file( $payload['aw_dest'] );
 		}
 	}
 
@@ -316,6 +373,7 @@ class BackupManager {
 		$baseline_backup_id = 'full' === $chain_mode || empty( $chain['baseline_backup_id'] ) ? null : (int) $chain['baseline_backup_id'];
 		$chain_mode         = null === $baseline_backup_id ? 'full' : $chain_mode;
 
+		$payload['wp_version']         = get_bloginfo( 'version' ); // Again at the end: see ArchiveWriter.
 		$payload['chain_mode']         = $chain_mode;
 		$payload['baseline_backup_id'] = $baseline_backup_id;
 		$payload['needs_files']        = $needs_files;
@@ -467,6 +525,7 @@ class BackupManager {
 			$cursor      = 0 === $row_offset || ! isset( $payload['row_cursor'] ) || ! is_array( $payload['row_cursor'] ) ? null : $payload['row_cursor'];
 			$data_handle = fopen( $tmp_dir . 'db/data/' . $slug . '.data.sql', 0 === $row_offset ? 'w' : 'a' );
 			$written     = $exporter->export_data_chunk( $table, $row_offset, $data_handle, $cursor );
+			$skipped     = ( 0 === $row_offset ? 0 : (int) ( $payload['row_skipped'] ?? 0 ) ) + $exporter->skipped();
 			fclose( $data_handle );
 
 			if ( $written < DatabaseExporter::rows_per_chunk() ) {
@@ -474,13 +533,16 @@ class BackupManager {
 					'source_table' => $table,
 					'slug'         => $slug,
 					'rows'         => $row_offset + $written,
+					'skipped'      => $skipped, // Rows read but not in the dump (keys and salts): a restore has that many fewer.
 				);
 				$payload['table_index']   = $table_index + 1;
 				$payload['row_offset']    = 0;
 				$payload['row_cursor']    = null;
+				$payload['row_skipped']   = 0;
 			} else {
-				$payload['row_offset'] = $row_offset + $written;
-				$payload['row_cursor'] = $cursor;
+				$payload['row_offset']  = $row_offset + $written;
+				$payload['row_cursor']  = $cursor;
+				$payload['row_skipped'] = $skipped;
 			}
 		} while ( microtime( true ) < $deadline );
 
@@ -694,7 +756,7 @@ class BackupManager {
 			return;
 		}
 
-		if ( ! rename( $tmp, $archive ) ) {
+		if ( ! FileSystem::move( $tmp, $archive ) ) {
 			$this->discard_unrecorded_archive( $archive, $tmp, $job );
 			$job->mark_failed( __( 'Backup encryption failed: the encrypted file could not be moved into place.', 'wrensafe' ) );
 			return;
@@ -827,7 +889,7 @@ class BackupManager {
 		try {
 			$done = RemoteStorage::copy_step( $state, (string) $backup['file_path'], (string) $backup['file_name'], self::remote_deadline() );
 		} catch ( \Throwable $e ) {
-			RemoteStorage::abort( $state );
+			RemoteStorage::abort( array() !== $state ? $state : array( 'name' => (string) $backup['file_name'] ) );
 			RemoteStorage::record( (int) $backup['id'], false, RemoteStorage::error_text( $e ) );
 			$payload['remote_copy'] = 'failed';
 			$this->finish( $job, $payload );

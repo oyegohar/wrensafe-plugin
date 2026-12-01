@@ -25,6 +25,9 @@ defined( 'ABSPATH' ) || exit;
 
 class DatabaseExporter {
 
+	/** Rows the last export_data_chunk() read but left out of the dump (this site's keys and salts). */
+	private $skipped = 0;
+
 	/**
 	 * Rows exported per chunk — scaled down from the 500-row default by
 	 * ChunkSizeCalculator on memory/time-constrained hosting.
@@ -231,7 +234,8 @@ class DatabaseExporter {
 	public function export_data_chunk( string $table, int $offset, $handle, ?array &$cursor = null ): int {
 		global $wpdb;
 
-		$pk = $this->primary_key_columns( $table );
+		$this->skipped = 0;
+		$pk            = $this->primary_key_columns( $table );
 
 		if ( empty( $pk ) ) {
 			// No primary key (rare): page by position.
@@ -285,6 +289,7 @@ class DatabaseExporter {
 			// Authentication keys and salts WordPress stored in the database
 			// (when wp-config.php doesn't define them) never leave this site.
 			if ( '' !== $secret_key && in_array( strtolower( (string) ( $row[ $secret_key ] ?? '' ) ), Paths::SECRET_KEY_NAMES, true ) ) {
+				++$this->skipped;
 				continue;
 			}
 
@@ -301,6 +306,14 @@ class DatabaseExporter {
 
 		// Rows read, not rows written: the caller pages by this number.
 		return count( $rows );
+	}
+
+	/**
+	 * How many rows the last export_data_chunk() read but didn't write: the keys and salts WordPress keeps in the
+	 * database. The table's recorded row count (rows read) includes them; a restored copy has that many fewer.
+	 */
+	public function skipped(): int {
+		return $this->skipped;
 	}
 
 	/**

@@ -23,6 +23,21 @@ defined( 'ABSPATH' ) || exit;
 class StagingManager {
 
 	public function process_step( StagingJob $job ): void {
+		// One step at a time (AbstractJob::lock_step()).
+		if ( ! $job->lock_step() ) {
+			return;
+		}
+
+		try {
+			if ( ! $job->is_finished() ) {
+				$this->run_step( $job );
+			}
+		} finally {
+			$job->unlock_step();
+		}
+	}
+
+	private function run_step( StagingJob $job ): void {
 		$payload = $job->payload();
 		$phase   = $payload['phase'] ?? 'init';
 

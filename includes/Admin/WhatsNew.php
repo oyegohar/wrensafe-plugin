@@ -39,12 +39,38 @@ final class WhatsNew {
 			NewFeatures::seen_now( 'found' );
 		} elseif ( 'wrensafe-browser' === $page ) {
 			NewFeatures::seen_now( 'restore-test' );
+			NewFeatures::seen_now( 'folder' );
+		} elseif ( 'wrensafe-direct-migration' === $page ) {
+			NewFeatures::seen_now( 'migration' );
 		}
 	}
 
-	/** The highlights of the installed release (none: no window). @return array<int,array<string,string>> */
+	/**
+	 * The highlights of every release since the one this user last saw the news of, up to the installed one, newest
+	 * first (none: no window). Someone who goes from 1.2.8 straight to a later 1.3.x still sees 1.3.0's.
+	 *
+	 * @return array<int,array<string,string>>
+	 */
 	public static function highlights(): array {
 		$releases = array(
+			'1.3.1' => array(
+				array(
+					'icon' => 'globe',
+					'tag'  => __( 'Improved', 'wrensafe' ),
+					'name' => __( 'Direct Migration', 'wrensafe' ),
+					'text' => __( 'A key stays on screen with a countdown until it expires, every key is listed, and the site you move can make its backup right there before sending it.', 'wrensafe' ),
+					'try'  => __( 'Open Direct Migration', 'wrensafe' ),
+					'url'  => admin_url( 'admin.php?page=wrensafe-direct-migration' ),
+				),
+				array(
+					'icon' => 'folder',
+					'tag'  => __( 'New', 'wrensafe' ),
+					'name' => __( 'Backups you copy in', 'wrensafe' ),
+					'text' => __( 'Copy a .wbp backup into the backups folder over FTP or a file manager, and the Backup Browser finds it. One click checks it and adds it to your backups, with no upload.', 'wrensafe' ),
+					'try'  => __( 'Open the Backup Browser', 'wrensafe' ),
+					'url'  => admin_url( 'admin.php?page=wrensafe-browser' ),
+				),
+			),
 			'1.3.0' => array(
 				array(
 					'icon' => 'lightbulb',
@@ -81,7 +107,16 @@ final class WhatsNew {
 			),
 		);
 
-		$items = $releases[ WPBP_VERSION ] ?? array();
+		$from  = Changelog::seen_from();
+		$items = array();
+
+		uksort( $releases, 'version_compare' );
+
+		foreach ( array_reverse( $releases, true ) as $version => $list ) {
+			if ( version_compare( $from, (string) $version, '<' ) && version_compare( (string) $version, WPBP_VERSION, '<=' ) ) {
+				$items = array_merge( $items, $list );
+			}
+		}
 
 		// AI assistants need WordPress 6.9 (the Abilities API): not offered on an older site.
 		if ( ! \WPBP\Mcp\Abilities::supported() ) {

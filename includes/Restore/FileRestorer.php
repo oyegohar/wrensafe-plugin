@@ -32,6 +32,9 @@ class FileRestorer {
 	 */
 	private array $root_map = array();
 
+	/** The files of WordPress itself at the top of its folder (wp-config.php is the site's own). */
+	private const CORE_FILES = array( 'index.php', 'license.txt', 'readme.html', 'wp-activate.php', 'wp-blog-header.php', 'wp-comments-post.php', 'wp-config-sample.php', 'wp-cron.php', 'wp-links-opml.php', 'wp-load.php', 'wp-login.php', 'wp-mail.php', 'wp-settings.php', 'wp-signup.php', 'wp-trackback.php', 'xmlrpc.php' );
+
 	/**
 	 * @param array<string,mixed> $source_layout The backup's metadata.json
 	 *        (abspath, content_dir, uploads_basedir, plugins_dir,
@@ -338,6 +341,37 @@ class FileRestorer {
 	}
 
 	/**
+	 * Whether a path is one of WordPress's own files: anything in wp-admin/ or wp-includes/, or one of WordPress's
+	 * files at the top of its folder.
+	 */
+	public static function is_core_file( string $path ): bool {
+		$root = trailingslashit( wp_normalize_path( Paths::root() ) );
+		$path = wp_normalize_path( $path );
+
+		if ( 0 !== strpos( $path, $root ) ) {
+			return false;
+		}
+
+		// As the file system reads it: "./wp-includes/", and "WP-Includes/" where capitals make no difference.
+		$relative = ltrim( strtolower( (string) preg_replace( '#/(?:\./)+#', '/', '/' . substr( $path, strlen( $root ) ) ) ), '/' );
+
+		return 0 === strpos( $relative, 'wp-admin/' ) || 0 === strpos( $relative, 'wp-includes/' ) || in_array( $relative, self::CORE_FILES, true );
+	}
+
+	/** The version in this site's wp-includes/version.php now ('' when it can't be read), not when the request began. */
+	public static function installed_wp(): string {
+		$file = trailingslashit( Paths::root() ) . 'wp-includes/version.php';
+		$text = is_readable( $file ) ? (string) file_get_contents( $file ) : '';
+
+		return self::wp_version_in( $text );
+	}
+
+	/** The version in the text of a wp-includes/version.php, or ''. */
+	public static function wp_version_in( string $text ): string {
+		return 1 === preg_match( '/^\s*\$wp_version\s*=\s*[\'"]([^\'"]+)[\'"]/m', $text, $found ) ? $found[1] : '';
+	}
+
+	/**
 	 * Restore a single "files/{root}/{relative}" archive entry to disk.
 	 */
 	public function restore_entry( ArchiveReader $reader, string $entry_name ): bool {
@@ -429,7 +463,7 @@ class FileRestorer {
 		fclose( $out );
 		$state = array();
 
-		return rename( $tmp, $destination );
+		return FileSystem::move( $tmp, $destination );
 	}
 
 	/**
@@ -472,7 +506,7 @@ class FileRestorer {
 
 		$state = array();
 
-		return rename( $tmp, $destination );
+		return FileSystem::move( $tmp, $destination );
 	}
 }
 

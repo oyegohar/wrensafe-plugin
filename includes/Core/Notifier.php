@@ -98,7 +98,12 @@ class Notifier {
 			$subject = __( 'Restore failed', 'wrensafe' );
 			/* translators: %s: error message */
 			$lines[] = sprintf( __( 'Reason: %s', 'wrensafe' ), self::reason( $job ) );
-			$lines[] = __( 'The site was put back as it was before the restore wherever possible. A rollback point is listed under Wrensafe → Rollback.', 'wrensafe' );
+			if ( in_array( (string) ( $payload['phase'] ?? '' ), array( 'init', 'decrypt', 'verify', 'rollback_point' ), true ) ) {
+				$lines[] = __( 'The restore stopped before it changed anything on the site.', 'wrensafe' );
+			} else {
+				$lines[] = __( 'Files the restore had already written stay as they are. Maintenance mode was turned off, the site keeps its address, and plugins that would stop it from working were turned off.', 'wrensafe' );
+				$lines[] = __( 'The database from before the restore is saved as a rollback point under Wrensafe → Rollback.', 'wrensafe' );
+			}
 		} else {
 			$subject = __( 'Restore completed', 'wrensafe' );
 			$lines[] = __( 'The site was restored from a backup.', 'wrensafe' );

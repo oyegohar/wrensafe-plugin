@@ -1,6 +1,7 @@
 <?php
 /**
- * Shared state-machine behaviour for BackupJob and RestoreJob.
+ * Shared state-machine behaviour for BackupJob, RestoreJob and the other jobs,
+ * including the lock that lets one step of a job run at a time.
  *
  * @package WPBP\Core
  */
@@ -8,6 +9,7 @@
 namespace WPBP\Core;
 
 use WPBP\Core\Database\JobsRepository;
+use WPBP\Utils\FileSystem;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -20,7 +22,19 @@ abstract class AbstractJob {
 	const STATUS_FAILED    = 'failed';
 	const STATUS_CANCELLED = 'cancelled';
 
+	/** Lock files of jobs that never finished are removed after this long. */
+	private const STALE_LOCK_AGE = 7 * DAY_IN_SECONDS;
+
 	private array $row;
+
+	/** @var resource|null The step lock this request holds (see lock_step()). */
+	private $step_lock = null;
+
+	/** Where the held step lock's file is (the storage folder can change during a restore). */
+	private string $step_lock_path = '';
+
+	/** Whether the last lock_step() found another request running this job's step. */
+	private bool $busy = false;
 
 	private function __construct( array $row ) {
 		$this->row = $row;
@@ -32,6 +46,9 @@ abstract class AbstractJob {
 	abstract protected static function job_type(): string;
 
 	public static function create( array $payload = array() ): self {
+		// Where this job's step lock lives for its whole life (see lock_step()), fixed before a restore can swap settings.
+		$payload['step_lock_dir'] = $payload['step_lock_dir'] ?? FileSystem::storage_dir() . 'tmp/';
+
 		$id  = JobsRepository::create( static::job_type(), $payload );
 		$row = JobsRepository::find( $id );
 
@@ -123,6 +140,193 @@ abstract class AbstractJob {
 		return static::job_type();
 	}
 
+	/** Completed, failed or cancelled: no step runs any more. */
+	public function is_finished(): bool {
+		return in_array( $this->status(), array( self::STATUS_COMPLETED, self::STATUS_FAILED, self::STATUS_CANCELLED ), true );
+	}
+
+	/**
+	 * One step of a job runs at a time. When a proxy gives up on a slow step (a 504 after
+	 * 60–100 s) the step is still running on the server, and the browser sends it again; a
+	 * second WP-Cron run or a second tab can do the same. That request waits up to $wait
+	 * seconds for the running step, then returns false ("busy") instead of running the same
+	 * step beside it, which could write the same rows or files twice. flock() is released by
+	 * PHP when the request ends, even if it dies. Where no lock can be taken (the folder isn't
+	 * writable, a file system without locks), the step runs as it always did.
+	 * The lock file stays in the folder recorded when the job was made: a restore swaps in the
+	 * backup's settings (and with them, possibly another backup folder) for a moment before
+	 * it puts this site's back. Once the lock is held the job is read again: the step before
+	 * may just have saved it. Taking the lock never writes to the job.
+	 */
+	public function lock_step( int $wait = 2 ): bool {
+		$this->busy = false;
+
+		// Not on Windows (Laragon, XAMPP: mostly local, without a proxy in front): steps run as they always did there,
+		// so nothing can wait on a lock that behaves differently on Windows.
+		if ( null !== $this->step_lock || '\\' === DIRECTORY_SEPARATOR ) {
+			return true;
+		}
+
+		// The folder recorded when the job was made; the storage folder's tmp/ for a job made before 1.3.1, or when
+		// that folder has gone (the backup folder was moved in Settings).
+		$dir = (string) ( $this->payload()['step_lock_dir'] ?? '' );
+
+		if ( '' === $dir || ! is_dir( $dir ) ) {
+			$dir = FileSystem::storage_dir() . 'tmp/';
+
+			if ( ! is_dir( $dir ) && ! FileSystem::ensure_protected_directory( $dir ) ) {
+				return true;
+			}
+		}
+
+		$path     = $dir . 'step-' . static::job_type() . '-' . $this->id() . '.lock';
+		$until    = microtime( true ) + max( 0, $wait );
+		$replaced = 0;
+
+		do {
+			$handle = @fopen( $path, 'c' ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- an empty lock file in protected storage; false is handled.
+
+			if ( false === $handle ) {
+				return true;
+			}
+
+			$would_block = 0;
+
+			if ( flock( $handle, LOCK_EX | LOCK_NB, $would_block ) ) {
+				// The file can have been removed (a finished job's clean-up) and made again between opening and
+				// locking it: then this lock guards nothing, so lock the new file. Never a reason to stop a step:
+				// after three tries it runs as before.
+				if ( $replaced < 3 && self::replaced( $handle, $path ) ) {
+					flock( $handle, LOCK_UN );
+					fclose( $handle ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+					++$replaced;
+					$until = max( $until, microtime( true ) + 0.5 ); // Try the new file at once, whatever $wait is.
+					continue;
+				}
+
+				$this->step_lock      = $handle;
+				$this->step_lock_path = $path;
+				$this->refresh();
+
+				return true;
+			}
+
+			fclose( $handle ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+
+			// "Would block" is the lock being held. Without it (PHP on Windows may not say so), a lock taken on a
+			// new file tells whether this file system has locks at all: if not, run as before.
+			if ( ! $would_block && ! self::locks_work( $dir ) ) {
+				return true;
+			}
+
+			usleep( 250000 );
+		} while ( microtime( true ) < $until );
+
+		$this->busy = true;
+
+		return false;
+	}
+
+	/**
+	 * Whether the locked file is no longer the one at $path (removed, or removed and made again). Only where the
+	 * file system gives inode numbers.
+	 *
+	 * @param resource $handle
+	 */
+	private static function replaced( $handle, string $path ): bool {
+		clearstatcache( true, $path );
+
+		if ( ! file_exists( $path ) ) {
+			return true;
+		}
+
+		$held = fstat( $handle );
+		$now  = stat( $path );
+
+		if ( false === $held || false === $now || empty( $held['ino'] ) || empty( $now['ino'] ) ) {
+			return false;
+		}
+
+		return $held['ino'] !== $now['ino'] || $held['dev'] !== $now['dev'];
+	}
+
+	/** Whether files in $dir can be locked (checked once per request, on a new file). */
+	private static function locks_work( string $dir ): bool {
+		static $works = array();
+
+		if ( ! isset( $works[ $dir ] ) ) {
+			$probe  = $dir . 'step-probe-' . wp_generate_password( 12, false ) . '.lock';
+			$handle = @fopen( $probe, 'c' ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- an empty probe file in protected storage; false is handled.
+
+			$works[ $dir ] = false !== $handle && flock( $handle, LOCK_EX | LOCK_NB );
+
+			if ( false !== $handle ) {
+				fclose( $handle ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+				wp_delete_file( $probe );
+			}
+		}
+
+		return $works[ $dir ];
+	}
+
+	/** Releases the step lock; a finished job's lock file is removed (and any left by jobs that never finished). */
+	public function unlock_step(): void {
+		if ( null === $this->step_lock ) {
+			return;
+		}
+
+		$finished = $this->is_finished();
+
+		// A finished job's file goes while it is still locked: a request waiting for it then finds the name gone
+		// (lock_step() notices the file was removed) instead of sharing a lock on a removed file.
+		if ( $finished ) {
+			wp_delete_file( $this->step_lock_path );
+		}
+
+		flock( $this->step_lock, LOCK_UN );
+		fclose( $this->step_lock ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+		$this->step_lock = null;
+
+		if ( ! $finished ) {
+			return;
+		}
+
+		$left = glob( dirname( $this->step_lock_path ) . '/step-*.lock' );
+
+		foreach ( is_array( $left ) ? $left : array() as $old ) {
+			if ( is_file( $old ) && filemtime( $old ) < time() - self::STALE_LOCK_AGE ) {
+				self::remove_unused_lock( $old );
+			}
+		}
+	}
+
+	/**
+	 * Removes a lock file left by a job that never finished, only while nothing holds it: a step still running keeps
+	 * its file, and a paused job simply gets a new one at its next step (lock_step() notices a file made again).
+	 */
+	private static function remove_unused_lock( string $file ): void {
+		$handle = @fopen( $file, 'c' ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- an empty lock file in protected storage; false is handled.
+
+		if ( false === $handle ) {
+			return;
+		}
+
+		if ( flock( $handle, LOCK_EX | LOCK_NB ) ) {
+			wp_delete_file( $file ); // While locked: see unlock_step().
+			flock( $handle, LOCK_UN );
+			fclose( $handle ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+
+			return;
+		}
+
+		fclose( $handle ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+	}
+
+	/** Whether the last lock_step() found this job's step already running in another request. */
+	public function was_busy(): bool {
+		return $this->busy;
+	}
+
 	/**
 	 * Fires wpbp_job_finished once, when a job first reaches a final status.
 	 */
@@ -194,7 +398,7 @@ abstract class AbstractJob {
 	}
 
 	public function to_array(): array {
-		return array(
+		$data = array(
 			'id'            => $this->id(),
 			'status'        => $this->status(),
 			'progress'      => $this->progress(),
@@ -202,5 +406,12 @@ abstract class AbstractJob {
 			'error_message' => $this->error_message(),
 			'result'        => $this->result(),
 		);
+
+		// The step was still running in another request; this one changed nothing.
+		if ( $this->busy ) {
+			$data['busy'] = true;
+		}
+
+		return $data;
 	}
 }

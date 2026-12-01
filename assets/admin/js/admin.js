@@ -23,6 +23,7 @@
 		initSchedulePage();
 		initSearchReplacePage();
 		initDirectMigrationPage();
+		initFolderBackups();
 		initStagingPage();
 		initMalwareScan();
 		initSettingsTools();
@@ -527,7 +528,7 @@
 				[ wpbpT( 'PHP' ), scan.php_version ],
 				[ wpbpT( 'WordPress' ), scan.wp_version ],
 				[ wpbpT( 'Database' ), scan.db_size_bytes ? formatBytes( scan.db_size_bytes ) : '' ],
-				[ wpbpT( 'Uploads' ), scan.upload_size_bytes ? formatBytes( scan.upload_size_bytes ) : '' ],
+				[ wpbpT( 'Uploads' ), scan.upload_size_bytes ? ( scan.uploads_partial ? wpbpFormat( wpbpT( 'at least %s' ), formatBytes( scan.upload_size_bytes ) ) : formatBytes( scan.upload_size_bytes ) ) : '' ],
 				[ wpbpT( 'Free disk space' ), scan.disk_free_bytes ? formatBytes( scan.disk_free_bytes ) : '' ],
 				[ wpbpT( 'HTTPS' ), 'undefined' === typeof scan.ssl_enabled ? '' : ( scan.ssl_enabled ? wpbpT( 'On' ) : wpbpT( 'Off' ) ) ]
 			].forEach( function ( fact ) {
@@ -2545,7 +2546,7 @@
 						onUnlocked();
 					}
 					restoreContext = { jobId: response.data.job_id, backupId: null, encryptionPassword: password };
-					showSummary( response.data.metadata, response.data.manifest, response.data.changes, response.data.site_url, response.data.destination_prefix, { wp: response.data.destination_wp, php: response.data.destination_php } );
+					showSummary( response.data.metadata, response.data.manifest, response.data.changes, response.data.site_url, response.data.destination_prefix, { wp: response.data.destination_wp, php: response.data.destination_php, core: response.data.core_version } );
 				} ).fail( function ( xhr ) {
 					$submit.prop( 'disabled', false );
 					$error.text( wpbpXhrMessage( xhr ) ).show();
@@ -2574,7 +2575,7 @@
 			}
 
 			restoreContext = { jobId: response.data.job_id, backupId: null, encryptionPassword: '' };
-			showSummary( response.data.metadata, response.data.manifest, response.data.changes, response.data.site_url, response.data.destination_prefix, { wp: response.data.destination_wp, php: response.data.destination_php } );
+			showSummary( response.data.metadata, response.data.manifest, response.data.changes, response.data.site_url, response.data.destination_prefix, { wp: response.data.destination_wp, php: response.data.destination_php, core: response.data.core_version } );
 			return true;
 		}
 
@@ -3159,7 +3160,7 @@
 				$foundList.empty();
 				$found.prop( 'hidden', ! sets.length );
 				$callout.prop( 'hidden', ! sets.length );
-				$importSourceGrid.find( '.wpbp-found-count' ).remove();
+				$importSourceGrid.find( '[data-value="plugins"] .wpbp-found-count' ).remove();
 
 				if ( ! sets.length ) {
 					return;
@@ -3353,7 +3354,7 @@
 					}
 
 					restoreContext = { jobId: null, backupId: backupId, encryptionPassword: password };
-					showSummary( response.data.metadata, response.data.manifest, response.data.changes, response.data.site_url, response.data.destination_prefix, { wp: response.data.destination_wp, php: response.data.destination_php } );
+					showSummary( response.data.metadata, response.data.manifest, response.data.changes, response.data.site_url, response.data.destination_prefix, { wp: response.data.destination_wp, php: response.data.destination_php, core: response.data.core_version } );
 				} ).fail( function ( xhr ) {
 					showLocalNotice( wpbpXhrMessage( xhr ), 'error' );
 				} );
@@ -3422,7 +3423,16 @@
 			if ( hasDb && metadata.table_prefix && destinationPrefix && metadata.table_prefix !== destinationPrefix ) {
 				notes.push( [ 'info', 'database', wpbpFormat( i18n.notePrefix, metadata.table_prefix, destinationPrefix ) ] );
 			}
-			if ( wpbpVersionNewer( metadata.wp_version, destination.wp ) ) {
+			// WordPress's own files are only in full and files backups, and only restored over the same version.
+			var hasCore = hasFiles && -1 !== [ 'full', 'files' ].indexOf( manifest.backup_type || 'full' );
+			if ( hasCore && wpbpVersionNewer( metadata.wp_version, destination.wp, 2 ) ) {
+				notes.push( [ 'warning', 'alert', wpbpFormat( i18n.noteNewerWpFirst, metadata.wp_version, destination.wp ) ] );
+			} else if ( hasCore && metadata.wp_version && '' === destination.core ) {
+				// RestoreManager::core_version(): WordPress was updated while it was made, or its chain has several versions.
+				notes.push( [ 'info', 'shield', wpbpFormat( i18n.noteKeepsWpChain, destination.wp ) ] );
+			} else if ( hasCore && metadata.wp_version && destination.wp && metadata.wp_version !== destination.wp ) {
+				notes.push( [ 'info', 'shield', wpbpFormat( i18n.noteKeepsWp, metadata.wp_version, destination.wp ) ] );
+			} else if ( wpbpVersionNewer( metadata.wp_version, destination.wp ) ) {
 				notes.push( [ 'warning', 'alert', wpbpFormat( i18n.noteNewerWp, metadata.wp_version, destination.wp ) ] );
 			}
 			if ( wpbpVersionNewer( metadata.php_version, destination.php, 2 ) ) {
@@ -3872,7 +3882,7 @@
 					}
 
 					restoreContext = { jobId: response.data.job_id, backupId: null };
-					showSummary( response.data.metadata, response.data.manifest, response.data.changes, response.data.site_url, response.data.destination_prefix, { wp: response.data.destination_wp, php: response.data.destination_php } );
+					showSummary( response.data.metadata, response.data.manifest, response.data.changes, response.data.site_url, response.data.destination_prefix, { wp: response.data.destination_wp, php: response.data.destination_php, core: response.data.core_version } );
 				} ).fail( function () {
 					session.active = false;
 					failUpload( i18n.uploadValidateFailed, true );
@@ -4376,14 +4386,220 @@
 	}
 
 	/**
+	 * Backup files copied into the backups folder by hand (1.3.1): the server lists them when the Backup Browser or
+	 * Import / Restore opens; Scan the folder asks again, and Add checks one and makes it a backup in the list.
+	 */
+	function initFolderBackups() {
+		if ( ! $( '.wpbp-folder-backups' ).length ) {
+			return;
+		}
+
+		var added = null;
+
+		try {
+			added = window.sessionStorage.getItem( 'wpbpFolderAdded' );
+			window.sessionStorage.removeItem( 'wpbpFolderAdded' );
+		} catch ( e ) {
+			added = null;
+		}
+
+		if ( added ) {
+			wpbpToast( added, 'success' );
+		}
+
+		function busy( $button, on ) {
+			var $label = $button.find( '.wpbp-folder-label' );
+			var $text = $label.length ? $label : $button;
+
+			if ( on ) {
+				$button.data( 'idle', $text.text() );
+				$text.text( $button.attr( 'data-busy' ) );
+			} else if ( $button.data( 'idle' ) ) {
+				$text.text( $button.data( 'idle' ) );
+			}
+
+			$button.prop( 'disabled', on ).toggleClass( 'is-busy', on );
+		}
+
+		function errorText( response, xhr ) {
+			return ( response && response.data && response.data.message ) || ( xhr ? wpbpXhrMessage( xhr ) : '' ) || wpbpAdmin.i18n.genericError;
+		}
+
+		$( document ).on( 'click', '.wpbp-folder-scan-button', function () {
+			var $button = $( this );
+			var $box = $button.closest( '.wpbp-folder-backups' );
+
+			busy( $button, true );
+
+			$.post( wpbpAdmin.ajaxUrl, {
+				action: 'wpbp_backups_folder_scan',
+				_wpbp_nonce: wpbpAdmin.nonce,
+				context: $box.attr( 'data-context' )
+			} ).done( function ( response ) {
+				if ( ! response || ! response.success ) {
+					busy( $button, false );
+					return wpbpToast( errorText( response ), 'error' );
+				}
+
+				// Markup the server built and escaped (FolderBackups::render()).
+				var $fresh = $( $.parseHTML( response.data.html ) );
+
+				var $tile = $( '#wpbp-import-source-grid [data-value="local"]' );
+				var $count = $tile.find( '.wpbp-folder-count' );
+
+				$box.replaceWith( $fresh );
+
+				if ( ! response.data.count ) {
+					$count.remove();
+				} else if ( $tile.length ) {
+					( $count.length ? $count : $( '<span class="wpbp-found-count wpbp-folder-count"></span>' ).appendTo( $tile ) ).text( response.data.badge );
+				}
+				wpbpToast( response.data.message, response.data.count ? 'success' : 'info' );
+				$fresh.find( response.data.count ? '.wpbp-folder-add' : '.wpbp-folder-scan-button' ).first().trigger( 'focus' );
+			} ).fail( function ( xhr ) {
+				busy( $button, false );
+				wpbpToast( errorText( null, xhr ), 'error' );
+			} );
+		} );
+
+		$( document ).on( 'click', '.wpbp-folder-add', function () {
+			var $button = $( this );
+			var $box = $button.closest( '.wpbp-folder-backups' );
+
+			$box.find( 'button' ).prop( 'disabled', true );
+			busy( $button, true );
+
+			$.post( wpbpAdmin.ajaxUrl, {
+				action: 'wpbp_backups_folder_add',
+				_wpbp_nonce: wpbpAdmin.nonce,
+				file: $button.attr( 'data-file' )
+			} ).done( function ( response ) {
+				if ( ! response || ! response.success ) {
+					busy( $button, false );
+					$box.find( 'button' ).prop( 'disabled', false );
+					return wpbpToast( errorText( response ), 'error' );
+				}
+
+				try {
+					window.sessionStorage.setItem( 'wpbpFolderAdded', response.data.message );
+				} catch ( e ) {}
+
+				// Import / Restore opens the new backup in Local backup, ready to review and restore; the Backup
+				// Browser reloads to show it in the list.
+				if ( 'import' === $box.attr( 'data-context' ) && response.data.restore_url ) {
+					window.location.href = response.data.restore_url;
+				} else {
+					window.location.reload();
+				}
+			} ).fail( function ( xhr ) {
+				busy( $button, false );
+				$box.find( 'button' ).prop( 'disabled', false );
+				wpbpToast( errorText( null, xhr ), 'error' );
+			} );
+		} );
+	}
+
+	/**
 	 * Wires the Direct Migration page: generating a key (destination role)
 	 * and sending a backup using a key (source role).
 	 */
 	function initDirectMigrationPage() {
 		var $generate = $( '#wpbp-mig-generate' );
 
+		// Keys (receiving site): the newest usable key stays on the page with a countdown; every key that was
+		// made is listed with its status. The server renders the section; generating or revoking sends it back.
+		function wireKeys() {
+			var $box = $( '#wpbp-mig-keys' );
+			var serverNow = parseInt( $box.attr( 'data-now' ), 10 );
+
+			$box.data( 'offset', serverNow ? serverNow - Math.floor( Date.now() / 1000 ) : 0 );
+			tickKeys();
+		}
+
+		function formatLeft( left ) {
+			var h = Math.floor( left / 3600 );
+			var m = Math.floor( ( left % 3600 ) / 60 );
+			var s = left % 60;
+			var pad = function ( n ) {
+				return ( n < 10 ? '0' : '' ) + n;
+			};
+
+			return h > 0 ? h + ':' + pad( m ) + ':' + pad( s ) : m + ':' + pad( s );
+		}
+
+		function tickKeys() {
+			var $box = $( '#wpbp-mig-keys' );
+			var now = Math.floor( Date.now() / 1000 ) + ( $box.data( 'offset' ) || 0 );
+
+			$box.find( '.wpbp-mig-countdown[data-expires]' ).each( function () {
+				var $count = $( this );
+				var left = parseInt( $count.attr( 'data-expires' ), 10 ) - now;
+
+				if ( left > 0 ) {
+					$count.text( wpbpFormat( wpbpT( 'Expires in %s' ), formatLeft( left ) ) );
+					return;
+				}
+
+				// Expired: still shown, no longer usable.
+				var $row = $count.closest( '.wpbp-mig-key-row' );
+				var $panel = $count.closest( '.wpbp-mig-key' );
+
+				$count.removeAttr( 'data-expires' ).text( wpbpT( 'Expired' ) );
+
+				if ( $row.length ) {
+					$row.removeClass( 'is-active' ).addClass( 'is-expired' );
+					$row.find( '.wpbp-mig-key-status' ).removeClass( 'is-success' ).text( wpbpT( 'Expired' ) );
+					$row.find( '.wpbp-mig-key-actions' ).empty();
+					$count.remove();
+				}
+
+				if ( $panel.length ) {
+					$panel.addClass( 'is-expired' );
+					$panel.find( '.wpbp-mig-key-live' ).prop( 'hidden', true );
+					$panel.find( '.wpbp-mig-key-gone' ).prop( 'hidden', false );
+					$panel.find( '.wpbp-copy, .wpbp-mig-revoke' ).prop( 'disabled', true );
+				}
+
+				recheckKey( ( $row.length ? $row : $panel ).data( 'key-id' ) );
+			} );
+		}
+
+		// A transfer that has started keeps its key valid longer than the countdown said: ask the site, and show the
+		// key again if it still works.
+		var rechecked = {};
+
+		function recheckKey( id ) {
+			if ( ! id || rechecked[ id ] ) {
+				return;
+			}
+
+			rechecked[ id ] = true;
+			$.post( wpbpAdmin.ajaxUrl, {
+				action: 'wpbp_migration_keys',
+				_wpbp_nonce: wpbpAdmin.nonce
+			} ).done( function ( response ) {
+				var $fresh = response && response.success ? $( '<div></div>' ).html( response.data.html ) : $();
+
+				if ( $fresh.find( '.wpbp-mig-key-row.is-active[data-key-id="' + id + '"]' ).length ) {
+					rechecked[ id ] = false;
+					showKeys( response.data.html );
+				}
+			} );
+		}
+
+		function showKeys( html ) {
+			$( '#wpbp-mig-keys' ).replaceWith( html );
+			wireKeys();
+		}
+
+		if ( $( '#wpbp-mig-keys' ).length ) {
+			wireKeys();
+			window.setInterval( tickKeys, 1000 );
+		}
+
 		if ( $generate.length ) {
 			$generate.on( 'click', function () {
+				$generate.prop( 'disabled', true );
 				$.post( wpbpAdmin.ajaxUrl, {
 					action: 'wpbp_migration_generate_key',
 					_wpbp_nonce: wpbpAdmin.nonce,
@@ -4394,12 +4610,38 @@
 						return wpbpToast( response.data && response.data.message || wpbpAdmin.i18n.genericError, 'error' );
 					}
 
-					$( '#wpbp-mig-key-url' ).text( response.data.site_url );
-					$( '#wpbp-mig-key-token' ).text( response.data.token );
-					$( '#wpbp-mig-key-expiry-note' ).text( response.data.expiry_note || '' );
-					$( '#wpbp-mig-key-result' ).prop( 'hidden', false );
+					showKeys( response.data.html );
+					$( '#wpbp-mig-key-result' ).find( '.wpbp-copy' ).first().trigger( 'focus' );
 				} ).fail( function ( xhr ) {
 					wpbpToast( wpbpXhrMessage( xhr ), 'error' );
+				} ).always( function () {
+					$generate.prop( 'disabled', false );
+				} );
+			} );
+
+			$( document ).on( 'click', '.wpbp-mig-revoke', function () {
+				var id = $( this ).data( 'key-id' );
+
+				wpbpConfirm( {
+					title: wpbpT( 'Revoke this key?' ),
+					message: wpbpT( 'The other site can no longer send a backup with it, and a transfer that has started with it stops.' ),
+					confirmLabel: wpbpT( 'Revoke key' ),
+					danger: true
+				} ).then( function () {
+					$.post( wpbpAdmin.ajaxUrl, {
+						action: 'wpbp_migration_revoke_key',
+						_wpbp_nonce: wpbpAdmin.nonce,
+						key_id: id
+					} ).done( function ( response ) {
+						if ( ! response.success ) {
+							return wpbpToast( response.data && response.data.message || wpbpAdmin.i18n.genericError, 'error' );
+						}
+
+						showKeys( response.data.html );
+						wpbpToast( wpbpT( 'Key revoked.' ), 'success' );
+					} ).fail( function ( xhr ) {
+						wpbpToast( wpbpXhrMessage( xhr ), 'error' );
+					} );
 				} );
 			} );
 		}
@@ -4413,20 +4655,108 @@
 		var $progress = $( '#wpbp-mig-progress' );
 		var $status = $progress.find( '.wpbp-progress-status' );
 		var $error = $( '#wpbp-mig-error' );
+		var $backup = $( '#wpbp-mig-backup' );
+		var share = 0; // Part of the bar the new backup took (0 when an existing backup is sent).
+		var backupRetry = {};
+		var transferRetry = {};
 
 		$send.on( 'click', function () {
+			var chosen = $backup.val();
+			var dest = $( '#wpbp-mig-dest-url' ).val();
+			var token = $( '#wpbp-mig-token' ).val();
+
 			$send.prop( 'disabled', true );
 			$error.prop( 'hidden', true ).text( '' );
 			$progress.prop( 'hidden', false );
 			wpbpSetProgress( $progress, 0 );
 			$status.text( wpbpT( 'Checking the receiving site and the key…' ) );
+			share = 0;
+
+			if ( 'new' !== chosen ) {
+				return startTransfer( chosen, dest, token );
+			}
+
+			// A new backup: check the address and key first, so nothing is made for a key that doesn't work.
+			$.post( wpbpAdmin.ajaxUrl, {
+				action: 'wpbp_migration_check',
+				_wpbp_nonce: wpbpAdmin.nonce,
+				destination_url: dest,
+				token: token
+			} ).done( function ( response ) {
+				if ( ! response.success ) {
+					return failTransfer( response.data && response.data.message );
+				}
+
+				share = 50;
+				$status.text( wpbpT( 'Making a full backup of this site…' ) );
+				$.post( wpbpAdmin.ajaxUrl, {
+					action: 'wpbp_backup_start',
+					_wpbp_nonce: wpbpAdmin.nonce,
+					backup_type: 'full',
+					note: wpbpT( 'Made for Direct Migration' )
+				} ).done( function ( started ) {
+					if ( ! started.success ) {
+						return failTransfer( started.data && started.data.message );
+					}
+
+					pollBackup( started.data.id, dest, token );
+				} ).fail( function ( xhr ) {
+					failTransfer( wpbpXhrMessage( xhr ) );
+				} );
+			} ).fail( function ( xhr ) {
+				failTransfer( wpbpXhrMessage( xhr ) );
+			} );
+		} );
+
+		function pollBackup( jobId, dest, token ) {
+			$.post( wpbpAdmin.ajaxUrl, {
+				action: 'wpbp_backup_process',
+				_wpbp_nonce: wpbpAdmin.nonce,
+				job_id: jobId
+			} ).done( function ( response ) {
+				if ( ! response.success ) {
+					return failTransfer( response.data && response.data.message );
+				}
+
+				backupRetry.failures = 0;
+				var job = response.data;
+				wpbpSetProgress( $progress, Math.round( ( job.progress || 0 ) * share / 100 ) );
+				$status.text( job.current_step ? wpbpFormat( wpbpT( 'Making the backup: %s' ), job.current_step ) : wpbpT( 'Making a full backup of this site…' ) );
+
+				if ( 'completed' === job.status ) {
+					var id = job.result && job.result.backup_id;
+
+					if ( ! id ) {
+						return failTransfer();
+					}
+
+					// Listed for another try, without making it again.
+					$backup.find( 'option[value="new"]' ).after( $( '<option></option>' ).val( id ).text( wpbpFormat( wpbpT( 'Backup #%s, made for Direct Migration' ), id ) ) );
+					$backup.val( String( id ) );
+					startTransfer( id, dest, token );
+				} else if ( 'failed' === job.status || 'cancelled' === job.status ) {
+					failTransfer( job.error_message );
+				} else {
+					pollBackup( jobId, dest, token );
+				}
+			} ).fail( function () {
+				wpbpRetryLater( backupRetry, function () {
+					pollBackup( jobId, dest, token );
+				}, function () {
+					failTransfer();
+				} );
+			} );
+		}
+
+		function startTransfer( backupId, dest, token ) {
+			$status.text( share ? wpbpT( 'Backup made. Checking the receiving site and the key…' ) : wpbpT( 'Checking the receiving site and the key…' ) );
 
 			$.post( wpbpAdmin.ajaxUrl, {
 				action: 'wpbp_migration_start_transfer',
 				_wpbp_nonce: wpbpAdmin.nonce,
-				backup_id: $( '#wpbp-mig-backup' ).val(),
-				destination_url: $( '#wpbp-mig-dest-url' ).val(),
-				token: $( '#wpbp-mig-token' ).val()
+				backup_id: backupId,
+				destination_url: dest,
+				token: token
 			} ).done( function ( response ) {
 				if ( ! response.success ) {
 					return failTransfer( response.data && response.data.message );
@@ -4440,7 +4770,7 @@
 			} ).fail( function ( xhr ) {
 				failTransfer( wpbpXhrMessage( xhr ) );
 			} );
-		} );
+		}
 
 		function pollTransfer( jobId ) {
 			$.post( wpbpAdmin.ajaxUrl, {
@@ -4452,8 +4782,9 @@
 					return failTransfer( response.data && response.data.message );
 				}
 
+				transferRetry.failures = 0;
 				var job = response.data;
-				wpbpSetProgress( $progress, job.progress );
+				wpbpSetProgress( $progress, share + Math.round( ( job.progress || 0 ) * ( 100 - share ) / 100 ) );
 				$status.text( job.current_step || job.status );
 
 				if ( 'completed' === job.status ) {
@@ -4464,8 +4795,13 @@
 				} else {
 					pollTransfer( jobId );
 				}
-			} ).fail( function ( xhr ) {
-				failTransfer( wpbpXhrMessage( xhr ) );
+			} ).fail( function () {
+				// A dropped connection or a proxy timeout: the step may still be running; ask again shortly.
+				wpbpRetryLater( transferRetry, function () {
+					pollTransfer( jobId );
+				}, function () {
+					failTransfer();
+				} );
 			} );
 		}
 

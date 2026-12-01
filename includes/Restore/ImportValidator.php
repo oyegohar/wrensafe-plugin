@@ -81,6 +81,7 @@ class ImportValidator {
 			'destination_prefix' => $wpdb->prefix,
 			'destination_wp'     => get_bloginfo( 'version' ),
 			'destination_php'    => PHP_VERSION,
+			'core_version'       => RestoreManager::core_version( $result['metadata'], array(), $local_path ),
 		);
 	}
 }

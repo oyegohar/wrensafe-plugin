@@ -5113,6 +5113,84 @@
 	display: none;
 }
 
+/* Backup files copied into the backups folder by hand (1.3.1): a line with the folder and Scan the folder, and the
+   files found, in the Backup Browser and Import / Restore → Local backup. */
+.wpbp-wrap .wpbp-folder-backups {
+	margin: 0 0 var(--wpbp-space-4);
+}
+
+.wpbp-wrap .wpbp-folder-scan {
+	display: flex;
+	gap: var(--wpbp-space-3);
+	align-items: center;
+	padding: 10px var(--wpbp-space-4);
+	border: 1px dashed var(--wpbp-border);
+	border-radius: var(--wpbp-radius-md);
+	background: var(--wpbp-gray-50);
+}
+
+.wpbp-wrap .wpbp-folder-scan-icon {
+	display: flex;
+	flex: none;
+	color: var(--wpbp-brand-700);
+}
+
+.wpbp-wrap .wpbp-folder-scan-text {
+	display: flex;
+	flex: 1 1 auto;
+	flex-wrap: wrap;
+	gap: 4px 8px;
+	align-items: center;
+	min-width: 0;
+	margin: 0;
+	color: var(--wpbp-text-muted);
+	font-size: var(--wpbp-text-sm);
+}
+
+.wpbp-wrap .wpbp-folder-scan-text .wpbp-found-folder {
+	align-self: center;
+}
+
+.wpbp-wrap .wpbp-folder-scan-button {
+	display: inline-flex;
+	flex: none;
+	gap: 6px;
+	align-items: center;
+}
+
+.wpbp-wrap .wpbp-folder-scan-button.is-busy svg {
+	animation: wpbp-spin 1s linear infinite;
+}
+
+.wpbp-wrap .wpbp-folder-found {
+	margin: var(--wpbp-space-3) 0 0;
+}
+
+.wpbp-wrap .wpbp-selectable-card > span.wpbp-folder-count {
+	max-width: 100%;
+	white-space: normal;
+}
+
+.wpbp-wrap .wpbp-folder-found .wpbp-found-text strong {
+	overflow-wrap: anywhere;
+}
+
+@media (max-width: 600px) {
+
+	.wpbp-wrap .wpbp-folder-scan {
+		flex-wrap: wrap;
+	}
+
+	.wpbp-wrap .wpbp-folder-scan-text {
+		flex-basis: calc(100% - 32px);
+	}
+
+	.wpbp-wrap .wpbp-folder-scan-button {
+		justify-content: center;
+		width: 100%;
+	}
+}
+
 @media (max-width: 600px) {
 
 	.wpbp-wrap .wpbp-found-callout {
@@ -7247,4 +7325,46 @@ body.wpbp-modal-open {
 
 .wpbp-wn-more {
 	margin: 12px 0 0;
+}
+
+/* Direct Migration keys (1.3.1): the usable key with a countdown, then every recent key with its status. */
+.wpbp-wrap .wpbp-mig-key .wpbp-mig-key-live .dashicons,
+.wpbp-wrap .wpbp-mig-key .wpbp-mig-key-gone .dashicons {
+	vertical-align: text-bottom;
+}
+
+.wpbp-wrap .wpbp-mig-countdown {
+	font-variant-numeric: tabular-nums;
+}
+
+.wpbp-wrap .wpbp-mig-key.is-expired .wpbp-mig-token {
+	text-decoration: line-through;
+	opacity: 0.6;
+}
+
+.wpbp-wrap .wpbp-mig-key .wpbp-mig-key-gone {
+	color: var(--wpbp-danger-text);
+}
+
+.wpbp-wrap .wpbp-mig-keys-title {
+	margin: var(--wpbp-space-5) 0 var(--wpbp-space-2);
+}
+
+.wpbp-wrap .wpbp-mig-keys-table .wpbp-mig-countdown,
+.wpbp-wrap .wpbp-mig-keys-table .wpbp-mig-key-when {
+	margin-inline-start: var(--wpbp-space-2);
+	color: var(--wpbp-neutral-text);
+}
+
+.wpbp-wrap .wpbp-mig-keys-table .wpbp-mig-key-actions {
+	text-align: end;
+	white-space: nowrap;
+}
+
+.wpbp-wrap .wpbp-mig-keys-table .wpbp-mig-key-actions .button + .button {
+	margin-inline-start: var(--wpbp-space-1);
+}
+
+.wpbp-wrap .wpbp-mig-keys-table .wpbp-mig-key-row:not(.is-active) code {
+	color: var(--wpbp-neutral-text);
 }

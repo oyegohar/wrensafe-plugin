@@ -106,7 +106,7 @@ final class Requests {
 				/* translators: 1: backup id, 2: backup file name */
 				return sprintf( __( 'restore backup #%1$d (%2$s)', 'wrensafe' ), (int) ( $request['args']['backup_id'] ?? 0 ), $backup ? $backup['file_name'] : __( 'no longer on the server', 'wrensafe' ) );
 			case 'rollback':
-				return __( 'undo the last restore (roll back)', 'wrensafe' );
+				return __( 'put the database back as it was before the last restore (roll back; files aren’t included)', 'wrensafe' );
 			case 'search_replace':
 				/* translators: 1: text to find, 2: replacement */
 				return sprintf( __( 'replace “%1$s” with “%2$s” in the database', 'wrensafe' ), wp_html_excerpt( (string) $request['args']['search'], 80, '…' ), wp_html_excerpt( (string) $request['args']['replace'], 80, '…' ) );

@@ -41,6 +41,14 @@ final class NewFeatures {
 				'since' => '1.3.0',
 				'page'  => 'wrensafe-import-restore',
 			),
+			'migration'    => array(
+				'since' => '1.3.1',
+				'page'  => 'wrensafe-direct-migration',
+			),
+			'folder'       => array(
+				'since' => '1.3.1',
+				'page'  => 'wrensafe-browser',
+			),
 		);
 	}
 

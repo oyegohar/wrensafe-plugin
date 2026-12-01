@@ -259,6 +259,20 @@ class Assets {
 						'Connecting…'                      => __( 'Connecting…', 'wrensafe' ),
 						'Checking the backup'              => __( 'Checking the backup', 'wrensafe' ),
 						'Checking the receiving site and the key…' => __( 'Checking the receiving site and the key…', 'wrensafe' ),
+						/* translators: %s: time left, such as 29:41 (minutes and seconds) or 1:05:00 */
+						'Expires in %s'                    => __( 'Expires in %s', 'wrensafe' ),
+						'Expired'                          => __( 'Expired', 'wrensafe' ),
+						'Revoke this key?'                 => __( 'Revoke this key?', 'wrensafe' ),
+						'The other site can no longer send a backup with it, and a transfer that has started with it stops.' => __( 'The other site can no longer send a backup with it, and a transfer that has started with it stops.', 'wrensafe' ),
+						'Revoke key'                       => __( 'Revoke key', 'wrensafe' ),
+						'Key revoked.'                     => __( 'Key revoked.', 'wrensafe' ),
+						'Making a full backup of this site…' => __( 'Making a full backup of this site…', 'wrensafe' ),
+						/* translators: %s: what the backup is doing, such as "Building archive (210 / 6,300 files)…" */
+						'Making the backup: %s'            => __( 'Making the backup: %s', 'wrensafe' ),
+						'Made for Direct Migration'        => __( 'Made for Direct Migration', 'wrensafe' ),
+						/* translators: %s: backup number */
+						'Backup #%s, made for Direct Migration' => __( 'Backup #%s, made for Direct Migration', 'wrensafe' ),
+						'Backup made. Checking the receiving site and the key…' => __( 'Backup made. Checking the receiving site and the key…', 'wrensafe' ),
 						/* translators: %s: storage name, e.g. FTP / FTPS */
 						'Copying to %s'                    => __( 'Copying to %s', 'wrensafe' ),
 						'Start dry run'                    => __( 'Start dry run', 'wrensafe' ),
@@ -281,6 +295,8 @@ class Assets {
 						'WordPress'                        => __( 'WordPress', 'wrensafe' ),
 						'Database'                         => __( 'Database', 'wrensafe' ),
 						'Uploads'                          => __( 'Uploads', 'wrensafe' ),
+						/* translators: %s: a size, such as "12 GB" (counting stopped at its time limit) */
+						'at least %s'                      => __( 'at least %s', 'wrensafe' ),
 						'Free disk space'                  => __( 'Free disk space', 'wrensafe' ),
 						'HTTPS'                            => __( 'HTTPS', 'wrensafe' ),
 						'On'                               => __( 'On', 'wrensafe' ),
@@ -338,6 +354,12 @@ class Assets {
 					'notePrefix'                => __( 'Database tables are renamed from %1$s… to %2$s… to match this site.', 'wrensafe' ),
 					/* translators: 1: the backup's WordPress version, 2: this site's WordPress version */
 					'noteNewerWp'               => __( 'This backup was made with WordPress %1$s, newer than this site’s %2$s. Update WordPress right after restoring.', 'wrensafe' ),
+					/* translators: 1: WordPress version of the backup, 2: WordPress version of this site */
+					'noteNewerWpFirst'          => __( 'This backup was made with WordPress %1$s, newer than this site’s %2$s. Update WordPress on this site first: a full or files-only restore won’t start until then.', 'wrensafe' ),
+					/* translators: 1: WordPress version of the backup, 2: WordPress version of this site */
+					'noteKeepsWp'               => __( 'This backup was made with WordPress %1$s. This site keeps its own WordPress %2$s: a restore never replaces it with another version.', 'wrensafe' ),
+					/* translators: %s: WordPress version of this site */
+					'noteKeepsWpChain'          => __( 'This backup, with any it builds on, has files from more than one version of WordPress. This site keeps its own WordPress %s: a restore never replaces it with another version.', 'wrensafe' ),
 					/* translators: 1: the backup's PHP version, 2: this server's PHP version */
 					'noteNewerPhp'              => __( 'This backup comes from PHP %1$s; this server runs PHP %2$s. Plugins that need the newer PHP may stop working.', 'wrensafe' ),
 					'noteMultisite'             => __( 'This backup is from a multisite network. Restoring its database onto this site isn’t supported yet.', 'wrensafe' ),

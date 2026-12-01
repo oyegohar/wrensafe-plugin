@@ -173,6 +173,17 @@ class ArchiveReader {
 			FileSystem::ensure_protected_directory( FileSystem::storage_dir() . 'tmp' );
 			$decrypted_path = FileSystem::storage_dir() . 'tmp/decrypt-' . wp_generate_password( 16, false ) . '.wbp';
 
+			// Also when PHP ends with a fatal error, which skips the destructor: no plain-text copy stays.
+			register_shutdown_function(
+				static function () use ( $decrypted_path ) {
+					foreach ( array( $decrypted_path, $decrypted_path . '.decrypting.tmp' ) as $file ) {
+						if ( is_file( $file ) ) {
+							wp_delete_file( $file );
+						}
+					}
+				}
+			);
+
 			$decrypted = $this->preview_only
 				? ( new BackupEncryption() )->decrypt_tail_for_preview( $this->path, $this->password, $decrypted_path )
 				: ( new BackupEncryption() )->decrypt_file( $this->path, $this->password, $decrypted_path );
@@ -533,7 +544,7 @@ class ArchiveReader {
 			return false;
 		}
 
-		return rename( $tmp_path, $destination_path );
+		return FileSystem::move( $tmp_path, $destination_path );
 	}
 
 	private function stream_entry_to_file( string $entry_name, string $tmp_path ): bool {
@@ -1250,6 +1261,7 @@ class ArchiveReader {
 				'manifest'          => array(),
 				'metadata'          => array(),
 				'requires_password' => $this->encrypted_without_password,
+				'decryption_failed' => $this->decryption_failed || '' !== $this->decryption_unavailable,
 			);
 		}
 

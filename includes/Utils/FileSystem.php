@@ -453,6 +453,69 @@ class FileSystem {
 	}
 
 	/**
+	 * Moves a file that was just written into place (rename()). On Windows a file can't be renamed while anything
+	 * holds it open, and an antivirus scanning a file that was just written holds it for a moment: there the move is
+	 * tried again for about two seconds, then done as a copy. The copy is written to a new file beside the target and
+	 * renamed onto it only once it is complete, so the target is either untouched or replaced whole, never left
+	 * half-written (a full disk, a time limit); it isn't tried without room for it. Whether the file is now at $to.
+	 */
+	public static function move( string $from, string $to ): bool {
+		if ( @rename( $from, $to ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- a failed move is handled below and by the caller.
+			return true;
+		}
+
+		if ( '\\' !== DIRECTORY_SEPARATOR || ! file_exists( $from ) ) {
+			return false;
+		}
+
+		for ( $try = 0; $try < 8; $try++ ) {
+			usleep( 250000 );
+			clearstatcache( true, $from );
+
+			if ( @rename( $from, $to ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- see above.
+				return true;
+			}
+		}
+
+		$size = (int) filesize( $from );
+		$free = function_exists( 'disk_free_space' ) ? @disk_free_space( dirname( $to ) ) : false; // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- unknown free space is allowed.
+
+		if ( false !== $free && $free < $size + MB_IN_BYTES ) {
+			return false;
+		}
+
+		$temp = $to . '.wpbp-move';
+
+		if ( ! @copy( $from, $temp ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- see above.
+			wp_delete_file( $temp );
+
+			return false;
+		}
+
+		clearstatcache( true, $temp );
+
+		if ( (int) filesize( $temp ) !== $size ) {
+			wp_delete_file( $temp );
+
+			return false;
+		}
+
+		for ( $try = 0; $try < 8; $try++ ) {
+			if ( @rename( $temp, $to ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- see above.
+				wp_delete_file( $from );
+
+				return true;
+			}
+
+			usleep( 250000 );
+		}
+
+		wp_delete_file( $temp );
+
+		return false;
+	}
+
+	/**
 	 * Recursively delete a directory and everything inside it.
 	 */
 	public static function delete_directory( string $path ): void {

@@ -55,6 +55,7 @@ class MigrationAjax {
 			array(
 				'token'       => $result['token'],
 				'site_url'    => home_url(),
+				'html'        => \WPBP\Admin\Pages\DirectMigrationPage::keys_html( array( (int) $result['id'] => (string) $result['token'] ) ),
 				'expires_in'  => $minutes,
 				'expiry_note' => sprintf(
 					/* translators: %d: number of minutes */
@@ -63,6 +64,58 @@ class MigrationAjax {
 				),
 			)
 		);
+	}
+
+	/**
+	 * Destination side: the key section as it is now (the page asks when a countdown ends: a transfer that has started
+	 * keeps its key valid longer).
+	 */
+	public static function keys(): void {
+		check_ajax_referer( 'wpbp_admin_ajax', '_wpbp_nonce' );
+		self::require_capability();
+
+		wp_send_json_success( array( 'html' => \WPBP\Admin\Pages\DirectMigrationPage::keys_html() ) );
+	}
+
+	/**
+	 * Destination side: make an unused key unusable at once.
+	 */
+	public static function revoke_key(): void {
+		check_ajax_referer( 'wpbp_admin_ajax', '_wpbp_nonce' );
+		self::require_capability();
+
+		$id = isset( $_POST['key_id'] ) ? absint( $_POST['key_id'] ) : 0;
+
+		if ( ! $id || ! MigrationKey::revoke( $id ) ) {
+			wp_send_json_error( array( 'message' => __( 'This key can no longer be revoked: it has been used, has expired or was revoked already.', 'wrensafe' ) ), 400 );
+		}
+
+		\WPBP\Utils\Logger::info( 'Direct migration key #' . $id . ' revoked by user #' . get_current_user_id() . '.' );
+
+		wp_send_json_success( array( 'html' => \WPBP\Admin\Pages\DirectMigrationPage::keys_html() ) );
+	}
+
+	/**
+	 * Source side: ask the receiving site whether the address and key work, before a backup is made for it.
+	 */
+	public static function check_destination(): void {
+		check_ajax_referer( 'wpbp_admin_ajax', '_wpbp_nonce' );
+		self::require_capability();
+
+		$destination_url = isset( $_POST['destination_url'] ) ? sanitize_url( wp_unslash( $_POST['destination_url'] ) ) : '';
+		$token           = isset( $_POST['token'] ) ? strtolower( sanitize_text_field( wp_unslash( $_POST['token'] ) ) ) : '';
+
+		if ( '' === $destination_url || '' === $token ) {
+			wp_send_json_error( array( 'message' => __( 'Enter the destination site address and the migration key.', 'wrensafe' ) ), 400 );
+		}
+
+		$preflight = ( new TransferClient() )->preflight( $destination_url, $token );
+
+		if ( ! $preflight['ok'] ) {
+			wp_send_json_error( array( 'message' => $preflight['message'] ), 400 );
+		}
+
+		wp_send_json_success( array( 'message' => $preflight['message'] ) );
 	}
 
 	/**

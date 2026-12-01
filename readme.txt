@@ -5,7 +5,7 @@ Tags: backup, restore, migration, staging, clone
 Requires at least: 6.2
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.3.0
+Stable tag: 1.3.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -30,16 +30,16 @@ https://www.youtube.com/watch?v=uYh1AkgG6Kk
 * **Full site or just what you need:** database, files, media, themes, plugins, or everything.
 * **AES-256 encryption** (optional, per backup). The password is never stored.
 * **Automatic backups** every day, week or month at the time you choose, keeping only the newest copies — with a separate schedule for the database, for example the database every day and the whole site every week. Plus an automatic safety backup before WordPress, plugin or theme updates.
-* **Off-site copies:** each backup can be copied to your own FTP/FTPS or S3-compatible storage right after it's made. It's sent in small parts that resume after an interruption, so large backups work on any host, and only the newest copies are kept there. Passwords and keys are stored encrypted.
+* **Off-site copies:** each backup can be copied to your own FTP/FTPS or S3-compatible storage right after it's made. It's sent in small parts over several requests, so large backups work on any host, and only the newest copies are kept there. Passwords and keys are stored encrypted.
 * **Checked after every backup** (optional): the same integrity check as Verify runs as soon as a backup is made, and a backup that fails it is reported instead of being kept as good.
 * **No size limits:** multi-gigabyte sites back up, download, upload and restore. Interrupted downloads and uploads resume where they stopped.
 * **Works on shared hosting:** backups and restores run in small, time-limited steps, so they finish even where PHP may only run for 30 seconds.
-* **Smart exclusions:** other plugins' backup archives and cache folders are skipped by default; plugin and theme code is always backed up completely. You can also leave out files larger than a size you choose, and database tables you don't need, such as large log or statistics tables.
+* **Smart exclusions:** other plugins' backup archives and cache folders are skipped by default; WordPress, plugin and theme code is always backed up completely. You can also leave out files larger than a size you choose, and database tables you don't need, such as large log or statistics tables.
 
 ### Restore safely
 
 * **Integrity first:** the archive, manifest, database and file checksums are verified before anything changes.
-* **Rollback points:** a safety backup is created automatically before every restore, so a restore can be undone.
+* **Rollback points:** the database is saved automatically before every restore, so you can put it back. Files the restore replaced aren't part of it.
 * **Atomic database swap:** the database is rebuilt in temporary tables and switched over in one step, so your site keeps working during the import.
 * **Restore what you need:** the whole site, only the database, only the files, or just the media, themes or plugins.
 * **Your server settings stay yours:** `wp-config.php` is never put in a backup or overwritten, so your database password and security keys stay on the server. Wrensafe itself is never overwritten, and server-specific files (`.htaccess`, `.user.ini`, cache drop-ins) are kept when you move a site to another server.
@@ -58,7 +58,7 @@ https://www.youtube.com/watch?v=uYh1AkgG6Kk
 ### Migrate
 
 * **Move a site to a new domain or server:** upload a `.wbp` archive on the new site; URLs and file paths are rewritten safely, including inside serialized data and page-builder JSON. Different table prefixes are handled automatically.
-* **Direct Migration:** send a backup straight to another WordPress site using a one-time migration key — no download or upload. It arrives in that site's backup list, ready to review and restore.
+* **Direct Migration:** send a backup straight to another WordPress site using a one-time migration key — no download or upload, and the backup can be made right there. The key stays on the receiving site's page with a countdown until it expires. The backup arrives in that site's backup list, ready to review and restore.
 * **Migration Assistant:** scans your server limits, database and files, and recommends the safest way to migrate.
 * **Staging:** create a password-protected copy of your site, test changes, then push them to live.
 * **Search & Replace:** change text anywhere in the database — for example an old address — safely inside serialized and JSON data. A dry run shows how many rows would change before anything is saved.
@@ -109,7 +109,7 @@ Update the plugin with **Safe Update**. Wrensafe saves a copy of the current ver
 
 = How do I migrate WordPress to a new domain or host? =
 
-Create a full backup on the old site and download it from the **Backup Browser**. Install Wrensafe on the new site and upload the file under **Import / Restore**. Wrensafe rewrites the old addresses and paths. To skip the download, use **Direct Migration** to send the backup straight to the new site with a one-time key.
+Create a full backup on the old site and download it from the **Backup Browser**. Install Wrensafe on the new site and upload the file under **Import / Restore**. Wrensafe rewrites the old addresses and paths. To skip the download, use **Direct Migration** to send the backup straight to the new site with a one-time key. A very large backup can also be copied over FTP into the new site's `wp-content/wrensafe-storage/backups` folder: the Backup Browser finds it there. The new site keeps its own version of WordPress. If the old site has a newer major version, update WordPress on the new site first.
 
 = How does Safe Update know an update broke my site? =
 
@@ -145,11 +145,11 @@ Yes. Wrensafe asks WordPress where each folder is, so content, plugins, must-use
 
 = What is a .wbp file? =
 
-Wrensafe's backup archive. It is a ZIP container (TAR on servers without the ZIP extension) with a manifest, metadata, per-table database files and checksums, so a restore can check every part before using it. Encrypted backups are wrapped in AES-256.
+Wrensafe's backup archive. It is a ZIP container (TAR only where PHP has neither the zip nor the zlib extension) with a manifest, metadata, per-table database files and checksums, so a restore can check every part before using it. Encrypted backups are wrapped in AES-256.
 
 = Can I restore a backup onto a different site or domain? =
 
-Yes. Upload the `.wbp` file under **Import / Restore** on the new site. Wrensafe keeps the new site's own domain, `wp-config.php` and server files, and rewrites the old URLs and paths in the database for you.
+Yes. Upload the `.wbp` file under **Import / Restore** on the new site. Wrensafe keeps the new site's own domain, `wp-config.php`, server files and version of WordPress, and rewrites the old URLs and paths in the database for you. If the backup is from a newer major version of WordPress, update WordPress there first: a full or files restore won't start until then.
 
 = Can I restore a backup made by another backup plugin? =
 
@@ -170,7 +170,7 @@ Password-protected backups from other plugins can't be read; make an unencrypted
 
 = Does a restore remove files added after the backup? =
 
-No. A restore puts back the files in the backup and leaves newer files where they are. After a hack, that means it won't remove files an attacker added: clean the site first, or restore a backup made before the hack onto a fresh WordPress install. `wp-config.php` is never in a backup, so check it on the hacked site too.
+No. A restore puts back the files in the backup (WordPress's own files only when the version is the same) and leaves newer files where they are. After a hack, that means it won't remove files an attacker added, or put back changed WordPress files when the versions differ: clean the site and reinstall WordPress first (Dashboard → Updates), or restore a backup made before the hack onto a fresh WordPress install. `wp-config.php` is never in a backup, so check it on the hacked site too.
 
 = Will restoring log me out? =
 
@@ -256,6 +256,26 @@ Wrensafe only contacts the services below, and only after a site administrator c
 
 == Changelog ==
 
+= 1.3.1 =
+* Fixed: on Windows servers (Laragon, XAMPP, WAMP and others) with PHP's zip extension turned on, uploading a .wbp backup on Import / Restore always failed at 100% with "The server could not check the uploaded file": Wrensafe still had the file open when it moved it into place, which Windows doesn't allow. Files that were just written are now also moved again for a moment while an antivirus scans them, and otherwise copied whole, so a full disk can't leave a half-written file.
+* New: Direct Migration keys stay on the page until they expire, with a countdown and a Revoke button, also after a reload. Every recent key is listed with its status (active, used, expired or revoked); one that can't be used any more shows only its first and last characters. While a key can be used it is kept encrypted with this site's own security keys, where they are set in wp-config.php; otherwise it is shown once, as before.
+* New: Direct Migration can make the backup it sends. Choose "A new full backup, made now" (already chosen when there is no backup yet): the address and key are checked first, then the backup is made and sent. A transfer interrupted by a dropped connection or a proxy timeout is asked again instead of failing.
+* New: backups you copy into the backups folder yourself (over FTP or a file manager, to wp-content/wrensafe-storage/backups) are found when the Backup Browser or Import / Restore → Local backup opens, or with Scan the folder. "Add to backups" checks the file first and lists it with the date it was made, so a large backup can be restored without uploading it. A file that is still being copied, a damaged one or an incremental backup on its own isn't added. An added backup doesn't count as one this site made in its backup status.
+* Fixed: a backup received by Direct Migration from another site could become the starting point of the incremental backups an add-on makes on this site, and counted as this site's latest backup in Site Health, on the Dashboard and for AI assistants. Only backups made on this site count for these now.
+* Fixed: when a host's proxy (Cloudflare, nginx) gave up on a slow restore step, the step kept running on the server while the browser sent it again, so the same step could run twice at once. A restore that had already finished could then be marked as failed. Now one step of a restore, backup, Restore Test, staging push or Direct Migration runs at a time: the browser waits for the step that is still running, and a backup whose step is still running is no longer reported as stopped. (On Windows servers, which rarely sit behind such a proxy, steps run as before.)
+* Fixed: stopping a Restore Test while one of its steps was running could remove its temporary copy under it. It now waits for the step, or leaves the copy for that step to remove when it ends. A test whose tab was left for 10 minutes is ended when a new one starts, so it can't come back and spoil the new one.
+* Fixed: Restore Test failed every backup of a site where WordPress keeps some of its security keys in the database (when wp-config.php doesn't define them all), with "Rows are missing after the import" for the options table. Backups leave those keys out on purpose, so they never leave the site, but still counted them. Backups now record how many were left out, and older backups are tested correctly too.
+* Fixed: restoring a full backup made on another version of WordPress could stop halfway and leave the site down: WordPress's own files were replaced one by one, and a site with some of each version can't start. A restore now never replaces WordPress with another version: this site keeps its own, and everything else is restored. (So a restore no longer undoes a WordPress update.) The same goes for a backup made while WordPress was being updated. When the backup is from a newer major version, a full or files restore stops before anything changes and asks you to update WordPress first. The review before a restore says which applies.
+* Fixed: "Leave out files larger than" (Settings → Backup) could leave out WordPress's own files, such as the block editor's scripts. WordPress's files are now always backed up, like plugins and themes.
+* Fixed: copies to some FTPS servers failed for backups over 8 MB on servers with PHP 7.4 ("The FTP server stopped accepting the upload"), and older copies there weren't deleted. Wrensafe now uses a new connection for each part when the server refuses another on the same one. FTP copies are also checked after every part. After a failed upload, or a request the server cut off, Wrensafe never adds to that file again: it starts again in a new file (a limited number of times) or stops with an error. Data the server writes late can't damage the copy; before, it could have the right size and the wrong contents.
+* Fixed: cancelling a backup while it was being checked, or copied off-site, deleted the finished backup but left it in the list as completed. It is now kept, and only the rest is skipped.
+* Fixed: several texts said a rollback point can undo a whole restore. It holds the database only, not files, and they now say so, as does the email about a failed restore. The same for the backup made before updates: plugin and theme files need a full backup.
+* Fixed: an incremental backup could be restored without the backups before it (one uploaded or copied into the backups folder, or one whose earlier backups were deleted), which put back its database but only the files that changed. A full or files restore of it now stops before anything changes and says so; its database can still be restored. A restore that stops (at its checks, when cancelled or cleared, or on an error, even one that ends PHP) no longer leaves a decrypted copy of an encrypted backup on the server, finished or not. Neither does the review before a restore. Copies left by an interrupted Verify or an abandoned restore are removed after a day.
+* Fixed: the migration readiness scan counted the files at the top of wp-content twice, which could show a free disk space warning and lower the score for no reason.
+* Fixed: in the Wrensafe menu, Backup Browser's backup count and its "New" label didn't fit side by side; the label now stands in for the count until the page is opened.
+* Improved: "What's new" shows the new features of every release since you last looked, so updating from 1.2.8 straight to 1.3.1 still shows what 1.3.0 added.
+* Improved: on very large sites, the readiness scan that the Dashboard and System Info run once a day stops counting folder sizes after a few seconds, so the page doesn't wait. The Migration Assistant then shows the size as "at least …", and Activity Logs records when and why the scan ran.
+
 = 1.3.0 =
 * New: "What's new" after an update: once, on the first Wrensafe screen, each new feature with a link to try it and a tour of them all.
 * New: "New" labels in the Wrensafe menu and on each new feature, until you have opened it.
@@ -329,30 +349,12 @@ The 1.2.5 fixes below come to WordPress.org with this version (1.2.5 was a priva
 * Fixed: a background run waiting for your decision (when an add-on asks for it) or for another request's step no longer starts a WP-Cron request on every page view; it waits until you decide, or looks again every 30 seconds.
 * Fixed: on a password-protected staging site whose page caching couldn't be turned off automatically (WP_CACHE set in an unusual way or outside its wp-config.php), pages cached earlier were kept. They are deleted now, and the Activity Log says how to turn caching off.
 
-= 1.2.4 =
-The first 1.2 release on WordPress.org. Versions 1.2.0 to 1.2.3 were tested on a few sites first; everything they added is listed here, and the 1.1.5 to 1.1.7 fixes are included.
-
-* New: Safe Updates. When you update a plugin on the Plugins or Updates screen, Wrensafe asks how: Quick Update (WordPress's standard update) or Safe Update, which saves a copy of the plugin, updates it, checks the home page and admin area, and puts the previous version back automatically if the update causes a fatal error, a server error or an empty page. To update without being asked, turn the question off under Settings → Updates.
-* New: Wrensafe → Safe Updates. Update several plugins one by one or all at once, in the background (it continues through WP-Cron when you close the page), follow the progress, and roll an update back from the copy saved before it for 14 days (you choose how long). If a run stops for six minutes with a plugin installed but not yet checked (the request installing it was cut off, or WP-Cron doesn't run), visitors' pages load without that plugin until the run has checked it, so an update that breaks the site doesn't keep it down; the run then puts the previous version back if needed.
-* New: "Clear the cache after updating" empties the page cache of the common caching plugins and WordPress's object cache. It is ticked by default; untick it in the update window or under Settings → Updates.
-* New: Settings → Updates: the update question (on or off), the way chosen by default, the cache option, how long saved copies are kept, and "Back up before updates" (moved here from Settings → Backup). A Safe Updates run makes one backup before its first plugin instead of one per plugin.
-* New: failure emails (Settings → Notifications) also report updates that were rolled back.
-* New: for add-ons, Safe Updates can run other kinds of updates and add their own checks and report details (the wpbp_safe_update_types, wpbp_safe_update_baseline, wpbp_safe_update_check and wpbp_safe_update_item_report filters), and Settings → Remote storage can offer more kinds of off-site storage (wpbp_remote_storage_types).
-* Security: staging password protection now works on every web server, nginx included. It used .htaccess, which nginx (and Apache without AllowOverride) ignores, so such a staging site could be open. Visitors now get a password form before any page, and the staging site's plugins don't run for them. After 10 wrong passwords from one address (or 100 in all) the form pauses for 15 minutes, also for passwords sent as HTTP Basic credentials. Pages shown after the password are marked as not cacheable, and page caching (WP_CACHE) is turned off on password-protected staging sites, whose cached pages are deleted, so a cache can't show them without the password. Caches your host runs in front of WordPress that ignore "do not cache" headers aren't covered. Everyone, administrators included, enters the password once a day; WP-CLI and the site's own scheduled tasks get through. The password's hash is no longer kept in a .htpasswd file that could be downloaded. Existing staging sites switch over automatically and keep their user name and password; new ones need a password of at least 8 characters.
-* Security: the temporary Safe Updates guard takes effect for Wrensafe's own requests (a secret for each run, WordPress's own cron requests, WP-CLI) and, once a run has stalled for six minutes with a plugin update not checked yet, for WP-Cron and visitors' page views (never admin screens, WP-CLI or form posts). It only refreshes PHP's opcode cache for real site checks, is installed through WP_Filesystem, and a restore never puts it back. Saved copies have unguessable file names.
-* Fixed: on PHP 7.4 and 8.0, very large backups no longer need one long request. The backup's checksum, and a single very large file inside it, are now handled in short steps like the rest of the backup, so hosts with a 30-second limit don't stop it at "Calculating checksum". When a file or archive is too large for one step there, its checksum is recorded in a new format (8 MB slices, chained). Backups made by earlier versions are checked and restored as before.
-* Fixed: Verify checks the whole-file checksum of a very large backup too, in short steps (it was skipped above 1 GB).
-* Changed: Direct Migration sends each part of the backup as it is instead of as base64 text: a quarter less data, and nothing that hosting malware scanners flag. It still works in both directions with sites running Wrensafe 1.1.3 or later, and an interrupted transfer still continues where it stopped.
-* Fixed: the receiving site of a Direct Migration checks the backup in short steps, so a large full-site backup no longer ends with "The receiving site had an error (HTTP 500)" on hosts with a 30-second limit.
-* Fixed: staging sites have a working administrator again: the copy's roles and capabilities now use the staging site's table prefix (WordPress said "Sorry, you are not allowed to access this page"). Existing staging sites are repaired, and Push to Live turns them back into the live site's.
-* Fixed: Push to Live no longer stops half-way, logging you out, after copying the staging site's settings: the live site keeps its address and your login while the push runs.
-* Fixed: backups, staging copies and Search & Replace no longer include the tables of another WordPress site that shares the database with a longer table prefix (for example wp_shop_ next to wp_), and a restore leaves those tables alone, also when the backup was made by an earlier version. A multisite network's own site tables are still included in its backups.
-* Fixed: the Plugins and Updates screens no longer connect to the file system (FTP on some hosts) on every visit; that check runs when updates start.
-* Changed: with "Delete Wrensafe's data" on, uninstalling also removes the copies Safe Updates saved, wherever the storage folder is. The setting and this readme now list everything it removes.
-
 Older versions are in the [full changelog](https://plugins.svn.wordpress.org/wrensafe/trunk/changelog.txt), and under Changelog in the header of every Wrensafe screen.
 
 == Upgrade Notice ==
+
+= 1.3.1 =
+Restores now keep this site's own WordPress version. Fixes restores between WordPress versions that could take a site down, Windows uploads and large FTPS copies. Direct Migration keys stay on screen; backups copied into the backups folder show up.
 
 = 1.3.0 =
 Restores now work on servers without PHP's zip extension (Laragon, XAMPP), and huge databases restore far faster. New: AI assistants (MCP, opt-in), Restore Test, Activity Logs as a timeline, guided tours and a Changelog.

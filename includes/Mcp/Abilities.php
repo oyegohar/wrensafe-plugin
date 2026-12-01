@@ -323,8 +323,8 @@ final class Abilities {
 			'request-rollback'       => array(
 				'level'       => 'requests',
 				'capability'  => CapabilityManager::RESTORE_BACKUPS,
-				'label'       => __( 'Ask to undo the last restore', 'wrensafe' ),
-				'description' => __( 'Asks a person to roll back to the rollback point saved before the last restore. Nothing happens until someone approves it in wp-admin and runs it there.', 'wrensafe' ),
+				'label'       => __( 'Ask to put the database back as it was before the last restore', 'wrensafe' ),
+				'description' => __( 'Asks a person to roll back to the rollback point saved before the last restore. It puts back the database only, not files. Nothing happens until someone approves it in wp-admin and runs it there.', 'wrensafe' ),
 				'input'       => array(
 					'type'                 => 'object',
 					'properties'           => array(

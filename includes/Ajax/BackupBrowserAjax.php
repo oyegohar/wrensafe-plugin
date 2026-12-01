@@ -9,6 +9,7 @@
 
 namespace WPBP\Ajax;
 
+use WPBP\Backup\FolderBackups;
 use WPBP\Backup\IntegrityChecker;
 use WPBP\Backup\VerifyManager;
 use WPBP\Core\Database\BackupsRepository;
@@ -179,12 +180,39 @@ class BackupBrowserAjax {
 		$password = isset( $_POST['encryption_password'] ) ? (string) filter_var( wp_unslash( $_POST['encryption_password'] ), FILTER_UNSAFE_RAW ) : ''; // Kept exactly as typed (never sanitize_text_field()); never stored, logged or output.
 		$result   = $checker->verify_archive( $backup['file_path'], $password );
 
+		// A password that doesn't open the backup (mistyped, or decryption isn't available on this server) says nothing
+		// about the file itself: the answer says so, and its status stays as it was.
+		if ( ! empty( $result['decryption_failed'] ) ) {
+			wp_send_json_success(
+				array(
+					'valid'   => false,
+					'status'  => (string) $backup['status'],
+					'message' => (string) $result['message'],
+				)
+			);
+		}
+
 		// An encrypted backup's contents can't be inspected without its
 		// password (never stored), so fall back to the whole-file checksum
 		// recorded when the backup was written — still a genuine integrity
 		// signal, just not one that can name a specific corrupted entry.
 		if ( ! $result['valid'] && ! empty( $result['requires_password'] ) ) {
-			$is_valid = $checker->verify( $backup['file_path'], \WPBP\Backup\VerifyManager::recorded_checksum( $backup ) );
+			$recorded = \WPBP\Backup\VerifyManager::recorded_checksum( $backup );
+
+			// None was recorded (a backup copied into the backups folder): without the password there is nothing to
+			// check it against, and nothing is known to be wrong with it.
+			if ( '' === $recorded ) {
+				wp_send_json_success(
+					array(
+						'valid'          => false,
+						'status'         => (string) $backup['status'],
+						'needs_password' => true,
+						'message'        => __( 'This backup is encrypted. Enter its password to check it.', 'wrensafe' ),
+					)
+				);
+			}
+
+			$is_valid = $checker->verify( $backup['file_path'], $recorded );
 
 			$result = array(
 				'valid'   => $is_valid,
@@ -307,6 +335,72 @@ class BackupBrowserAjax {
 					: __( 'Backup unlocked.', 'wrensafe' ),
 			)
 		);
+	}
+
+	/**
+	 * Scan the backups folder again for .wbp files copied in by hand (FolderBackups): the section's new markup,
+	 * escaped as it is built, and a line to show.
+	 */
+	public static function folder_scan(): void {
+		check_ajax_referer( 'wpbp_admin_ajax', '_wpbp_nonce' );
+		self::require_create_capability();
+
+		$context = isset( $_POST['context'] ) && 'import' === sanitize_key( wp_unslash( $_POST['context'] ) ) ? 'import' : 'browser';
+		$count   = count( FolderBackups::find() );
+
+		wp_send_json_success(
+			array(
+				'html'    => FolderBackups::html( $context ),
+				'count'   => $count,
+				'badge'   => sprintf(
+					/* translators: %s: number of backup files */
+					_n( '%s file found in the folder', '%s files found in the folder', $count, 'wrensafe' ),
+					number_format_i18n( $count )
+				),
+				'message' => 0 === $count
+					? __( 'No new backup files in the folder. Every .wbp file there is in the list already.', 'wrensafe' )
+					: sprintf(
+						/* translators: %s: number of backup files */
+						_n( 'Found %s backup file that isn’t in the list yet.', 'Found %s backup files that aren’t in the list yet.', $count, 'wrensafe' ),
+						number_format_i18n( $count )
+					),
+			)
+		);
+	}
+
+	/**
+	 * Check a file the folder scan found and add it to the list. The id must be one the scan offers right now; it
+	 * is never used as a path.
+	 */
+	public static function folder_add(): void {
+		check_ajax_referer( 'wpbp_admin_ajax', '_wpbp_nonce' );
+		self::require_create_capability();
+
+		$id     = isset( $_POST['file'] ) ? sanitize_key( wp_unslash( $_POST['file'] ) ) : '';
+		$result = '' !== $id ? FolderBackups::add( $id ) : array(
+			'ok'      => false,
+			'message' => __( 'Choose a file to add.', 'wrensafe' ),
+		);
+
+		if ( empty( $result['ok'] ) ) {
+			wp_send_json_error( array( 'message' => $result['message'] ) );
+		}
+
+		wp_send_json_success(
+			array(
+				'message'         => $result['message'],
+				'backup_id'       => (int) $result['backup_id'],
+				'restore_url'     => admin_url( 'admin.php?page=wrensafe-import-restore&backup_id=' . (int) $result['backup_id'] ),
+				'total_completed' => BackupsRepository::count_completed(),
+			)
+		);
+	}
+
+	/** Adding a backup from the folder makes a backup record: for users who may make backups. */
+	private static function require_create_capability(): void {
+		if ( ! CapabilityManager::current_user_can( CapabilityManager::CREATE_BACKUPS ) ) {
+			wp_send_json_error( array( 'message' => __( 'You do not have permission to add backups.', 'wrensafe' ) ), 403 );
+		}
 	}
 
 	/**

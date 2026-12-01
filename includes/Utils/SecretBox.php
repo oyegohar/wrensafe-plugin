@@ -1,7 +1,8 @@
 <?php
 /**
- * Encrypts short secrets (remote storage passwords and keys) before they are
- * saved in the database.
+ * Encrypts short secrets (remote storage passwords and keys, Direct Migration
+ * keys while they can be used) before they are saved in the database. Each use
+ * has its own key ($purpose), so one kind of secret can't be opened as another.
  *
  * Uses libsodium's secretbox (XSalsa20-Poly1305; WordPress ships a fallback
  * implementation, so it works on every host) with a key derived from this
@@ -20,22 +21,22 @@ final class SecretBox {
 
 	private const PREFIX = 'wsbox1:';
 
-	private static function key(): string {
-		return sodium_crypto_generichash( wp_salt( 'secure_auth' ) . '|wrensafe-remote-storage', '', SODIUM_CRYPTO_SECRETBOX_KEYBYTES );
+	private static function key( string $purpose ): string {
+		return sodium_crypto_generichash( wp_salt( 'secure_auth' ) . '|wrensafe-' . $purpose, '', SODIUM_CRYPTO_SECRETBOX_KEYBYTES );
 	}
 
-	public static function seal( string $plain ): string {
+	public static function seal( string $plain, string $purpose = 'remote-storage' ): string {
 		if ( '' === $plain ) {
 			return '';
 		}
 
 		$nonce = random_bytes( SODIUM_CRYPTO_SECRETBOX_NONCEBYTES );
 
-		return self::PREFIX . sodium_bin2base64( $nonce . sodium_crypto_secretbox( $plain, $nonce, self::key() ), SODIUM_BASE64_VARIANT_ORIGINAL );
+		return self::PREFIX . sodium_bin2base64( $nonce . sodium_crypto_secretbox( $plain, $nonce, self::key( $purpose ) ), SODIUM_BASE64_VARIANT_ORIGINAL );
 	}
 
 	/** The plain secret, or '' when it can't be opened (other site, damaged). */
-	public static function open( string $sealed ): string {
+	public static function open( string $sealed, string $purpose = 'remote-storage' ): string {
 		if ( 0 !== strpos( $sealed, self::PREFIX ) ) {
 			return '';
 		}
@@ -50,7 +51,7 @@ final class SecretBox {
 			return '';
 		}
 
-		$plain = sodium_crypto_secretbox_open( substr( $raw, SODIUM_CRYPTO_SECRETBOX_NONCEBYTES ), substr( $raw, 0, SODIUM_CRYPTO_SECRETBOX_NONCEBYTES ), self::key() );
+		$plain = sodium_crypto_secretbox_open( substr( $raw, SODIUM_CRYPTO_SECRETBOX_NONCEBYTES ), substr( $raw, 0, SODIUM_CRYPTO_SECRETBOX_NONCEBYTES ), self::key( $purpose ) );
 
 		return false === $plain ? '' : (string) $plain;
 	}

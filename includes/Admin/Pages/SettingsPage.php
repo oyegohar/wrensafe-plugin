@@ -793,7 +793,7 @@ class SettingsPage extends AbstractPage {
 							'<input type="number" id="wpbp-exclude-larger-than" class="small-text" min="0" step="1" name="' . esc_attr( $name ) . '[exclude_larger_than_mb]" value="' . esc_attr( (string) (int) ( $settings['exclude_larger_than_mb'] ?? 0 ) ) . '" />'
 						);
 						?>
-						<p class="description"><?php esc_html_e( '0 keeps every file. Plugin and theme files are always backed up, whatever their size.', 'wrensafe' ); ?></p>
+						<p class="description"><?php esc_html_e( '0 keeps every file. WordPress, plugin and theme files are always backed up, whatever their size.', 'wrensafe' ); ?></p>
 					</td>
 				</tr>
 				<tr>
@@ -904,7 +904,7 @@ class SettingsPage extends AbstractPage {
 			</table>
 
 			<h2><?php esc_html_e( 'Back up before updates', 'wrensafe' ); ?></h2>
-			<p class="description"><?php esc_html_e( 'Wrensafe makes a backup just before WordPress, a plugin or a theme updates, so you can roll back if an update breaks something.', 'wrensafe' ); ?></p>
+			<p class="description"><?php esc_html_e( 'Wrensafe makes a backup just before WordPress, a plugin or a theme updates. A database backup puts back content and settings; to put back plugin or theme files as well, choose a full backup. A restore doesn’t change the version of WordPress itself.', 'wrensafe' ); ?></p>
 
 			<table class="form-table" role="presentation">
 				<tr>

@@ -52,7 +52,7 @@ class ImportSet {
 
 		$name = self::clean_name( $filename );
 
-		if ( ! rename( $from, $dir . $name ) ) { // phpcs:ignore WordPress.WP.AlternativeFunctions.rename_rename -- moving a finished upload inside protected storage.
+		if ( ! FileSystem::move( $from, $dir . $name ) ) {
 			throw new \RuntimeException( esc_html__( 'The uploaded file could not be moved into place (check file permissions).', 'wrensafe' ) );
 		}
 

@@ -143,6 +143,7 @@ class RestoreAjax {
 				'destination_prefix' => $wpdb->prefix,
 				'destination_wp'     => get_bloginfo( 'version' ),
 				'destination_php'    => PHP_VERSION,
+				'core_version'       => RestoreManager::core_version( $result['metadata'], BackupsRepository::get_chain( $backup_id ), (string) $backup['file_path'] ),
 			)
 		);
 	}
@@ -384,6 +385,7 @@ class RestoreAjax {
 						$phase
 					)
 				);
+				RestoreManager::drop_decrypted_copy( $job_id ); // The clean-up below only looks at unfinished jobs.
 
 				// Full safety recovery: destination home/siteurl back (if the
 				// swap had run), broken plugins deactivated, boot guard removed,

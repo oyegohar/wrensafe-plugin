@@ -69,6 +69,17 @@ class BackupsRepository {
 		);
 	}
 
+	/**
+	 * Every backup record's file name (FolderBackups compares the backups folder with them).
+	 *
+	 * @return string[]
+	 */
+	public static function file_names(): array {
+		global $wpdb;
+
+		return array_map( 'strval', (array) $wpdb->get_col( $wpdb->prepare( 'SELECT file_name FROM %i', self::table() ) ) );
+	}
+
 	public static function count_all(): int {
 		global $wpdb;
 
@@ -103,14 +114,16 @@ class BackupsRepository {
 	/**
 	 * The most recent completed backup of a given backup_type ('full',
 	 * 'database', …). Unlike find_latest_full(), which matches chain_mode,
-	 * this is what "the last full-site backup" means to a user.
+	 * this is what "the last full-site backup" means to a user. Only a backup
+	 * this site made (it has a job): one received by Direct Migration or added
+	 * from the backups folder may be another site's. Newest by when it was made.
 	 */
 	public static function find_latest_of_type( string $backup_type ): ?array {
 		global $wpdb;
 
 		$row = $wpdb->get_row(
 			$wpdb->prepare(
-				'SELECT * FROM %i WHERE backup_type = %s AND status = %s ORDER BY id DESC LIMIT 1',
+				'SELECT * FROM %i WHERE backup_type = %s AND status = %s AND job_id IS NOT NULL ORDER BY created_at DESC, id DESC LIMIT 1',
 				self::table(),
 				$backup_type,
 				'completed'
@@ -121,12 +134,12 @@ class BackupsRepository {
 		return $row ? $row : null;
 	}
 
-	/** The newest completed backup of any type, or null. */
+	/** The newest completed backup this site made, of any type (by when it was made; see find_latest_of_type()), or null. */
 	public static function find_latest_completed(): ?array {
 		global $wpdb;
 
 		$row = $wpdb->get_row(
-			$wpdb->prepare( 'SELECT * FROM %i WHERE status = %s ORDER BY id DESC LIMIT 1', self::table(), 'completed' ),
+			$wpdb->prepare( 'SELECT * FROM %i WHERE status = %s AND job_id IS NOT NULL ORDER BY created_at DESC, id DESC LIMIT 1', self::table(), 'completed' ),
 			ARRAY_A
 		);
 
@@ -135,13 +148,15 @@ class BackupsRepository {
 
 	/**
 	 * The most recent full (non-chained) backup, used as an incremental/
-	 * differential baseline.
+	 * differential baseline. Only one this site made (it has a job): a backup
+	 * received by Direct Migration or added from the backups folder may come
+	 * from another site, and a chain on top of it would restore that site's files.
 	 */
 	public static function find_latest_full(): ?array {
 		global $wpdb;
 
 		$row = $wpdb->get_row(
-			$wpdb->prepare( 'SELECT * FROM %i WHERE chain_mode = %s AND status = %s ORDER BY id DESC LIMIT 1', self::table(), 'full', 'completed' ),
+			$wpdb->prepare( 'SELECT * FROM %i WHERE chain_mode = %s AND status = %s AND job_id IS NOT NULL ORDER BY id DESC LIMIT 1', self::table(), 'full', 'completed' ),
 			ARRAY_A
 		);
 
@@ -151,14 +166,15 @@ class BackupsRepository {
 	/**
 	 * The newest completed, unencrypted full-mode backup of a given type —
 	 * the baseline an incremental/differential backup of that type compares
-	 * against (its checksums.json must be readable without a password).
+	 * against (its checksums.json must be readable without a password). Made
+	 * on this site, as in find_latest_full().
 	 */
 	public static function find_latest_baseline( string $backup_type ): ?array {
 		global $wpdb;
 
 		$row = $wpdb->get_row(
 			$wpdb->prepare(
-				'SELECT * FROM %i WHERE chain_mode = %s AND status = %s AND is_encrypted = %d AND backup_type = %s ORDER BY id DESC LIMIT 1',
+				'SELECT * FROM %i WHERE chain_mode = %s AND status = %s AND is_encrypted = %d AND backup_type = %s AND job_id IS NOT NULL ORDER BY id DESC LIMIT 1',
 				self::table(),
 				'full',
 				'completed',

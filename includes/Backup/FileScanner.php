@@ -9,6 +9,7 @@
 namespace WPBP\Backup;
 
 use WPBP\Core\Settings;
+use WPBP\Restore\FileRestorer;
 use WPBP\Utils\FileSystem;
 use WPBP\Utils\Logger;
 use WPBP\Utils\Paths;
@@ -129,6 +130,16 @@ class FileScanner {
 		}
 
 		return false;
+	}
+
+	/**
+	 * Whether a file is one WordPress ships, going by its place and its kind: not an error_log, an archive or a
+	 * database dump someone left in wp-admin or wp-includes, which the size limit still applies to.
+	 */
+	private function is_core_code( string $absolute ): bool {
+		$kinds = array( 'php', 'js', 'mjs', 'css', 'scss', 'json', 'map', 'html', 'md', 'txt', 'xml', 'svg', 'png', 'gif', 'jpg', 'jpeg', 'webp', 'ico', 'woff', 'woff2', 'ttf', 'eot', 'wasm', 'crt' );
+
+		return in_array( strtolower( pathinfo( $absolute, PATHINFO_EXTENSION ) ), $kinds, true ) && FileRestorer::is_core_file( $absolute );
 	}
 
 	/**
@@ -472,10 +483,11 @@ class FileScanner {
 		$reason = $this->exclusion_reason( $relative, $absolute );
 
 		// Settings → Backup → "Leave out files larger than". Never plugin or
-		// theme code: a missing file there can break the restored site.
+		// theme code, or WordPress's own files (the block editor's scripts are
+		// over 1 MB): a missing file there can break the restored site.
 		$limit = (int) Settings::get( 'exclude_larger_than_mb', 0 ) * MB_IN_BYTES;
 
-		if ( '' === $reason && $limit > 0 && $size > $limit && ! $this->is_inside_plugin_or_theme( wp_normalize_path( $absolute ) ) ) {
+		if ( '' === $reason && $limit > 0 && $size > $limit && ! $this->is_inside_plugin_or_theme( wp_normalize_path( $absolute ) ) && ! $this->is_core_code( $absolute ) ) {
 			$reason = 'size';
 
 			if ( (int) ( $cursor['size_logged'] ?? 0 ) < 10 ) {

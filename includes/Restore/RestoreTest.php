@@ -92,8 +92,25 @@ final class RestoreTest {
 			throw new \RuntimeException( esc_html__( 'Another restore test is running. Wait for it to finish.', 'wrensafe' ) );
 		}
 
+		// What the last test left. A test stopped while one of its steps was still running keeps that step's lock until
+		// the step ends (it removes its own copy then): don't pull the copy from under it.
 		if ( null !== $other ) {
-			self::cleanup( $other );
+			if ( ! $other->lock_step( 0 ) ) {
+				throw new \RuntimeException( esc_html__( 'The last restore test is still stopping. Try again in a moment.', 'wrensafe' ) );
+			}
+
+			try {
+				// A test that stopped answering (its browser went away) ends here: a late step or Stop from its old
+				// tab then finds it stopped and does nothing, instead of removing this new test's copy.
+				if ( 'running' === $other->status() ) {
+					$other->cancel();
+					Logger::warning( 'restore_test_abandoned: restore test #' . $other->id() . ' had stopped answering for 10 minutes; stopped and its temporary copy removed before a new test.', array(), $other->id() );
+				}
+
+				self::cleanup( $other );
+			} finally {
+				$other->unlock_step();
+			}
 		}
 
 		$encrypted = ( new \WPBP\Backup\BackupEncryption() )->is_encrypted( (string) $backup['file_path'] );
@@ -142,6 +159,22 @@ final class RestoreTest {
 			return null;
 		}
 
+		// One step at a time (AbstractJob::lock_step()): a retry of a step still running answers "busy".
+		if ( ! $job->lock_step() ) {
+			return array( 'busy' => true ) + self::state( $job );
+		}
+
+		try {
+			return self::run_step( $job );
+		} finally {
+			$job->unlock_step();
+		}
+	}
+
+	/** @return array<string,mixed> */
+	private static function run_step( RestoreTestJob $job ): array {
+		$job_id = $job->id();
+
 		if ( 'running' !== $job->status() ) {
 			return self::state( $job );
 		}
@@ -167,14 +200,44 @@ final class RestoreTest {
 			self::finish( $job, false, Errors::text( $e ) );
 		}
 
-		return self::state( RestoreTestJob::get( $job_id ) ?? $job );
+		$after = RestoreTestJob::get( $job_id ) ?? $job;
+
+		// Stopped while this step ran (cancel() couldn't wait for it): remove what the test made, now that nothing uses it.
+		if ( RestoreTestJob::STATUS_CANCELLED === $after->status() ) {
+			self::cleanup( $after );
+		}
+
+		return self::state( $after );
 	}
 
 	/** Stop a test and remove what it made. */
 	public static function cancel( int $job_id ): void {
 		$job = RestoreTestJob::get( $job_id );
 
-		if ( null === $job || 'running' !== $job->status() ) {
+		if ( null === $job ) {
+			return;
+		}
+
+		// Let a step that is still running finish first, so its files aren't removed under it.
+		if ( ! $job->lock_step( 12 ) ) {
+			// Still running: the test stops here, and that step removes the temporary copy when it ends (run_step()).
+			if ( 'running' === $job->status() ) {
+				$job->cancel();
+				Logger::warning( 'restore_test_cancelled: restore test of backup #' . (int) $job->payload()['backup_id'] . ' stopped by user #' . get_current_user_id() . ' while a step was still running; its temporary copy is removed when that step ends.', array(), $job->id() );
+			}
+
+			return;
+		}
+
+		try {
+			self::cancel_job( $job );
+		} finally {
+			$job->unlock_step();
+		}
+	}
+
+	private static function cancel_job( RestoreTestJob $job ): void {
+		if ( 'running' !== $job->status() ) {
 			return;
 		}
 
@@ -261,6 +324,9 @@ final class RestoreTest {
 				continue;
 			}
 
+			$keys_table = in_array( $normalized, array( 'options', 'sitemeta' ), true );
+			$keys_max   = count( \WPBP\Utils\Paths::SECRET_KEY_NAMES );
+
 			$tables[] = array(
 				'source_table' => $source,
 				'normalized'   => $normalized,
@@ -268,7 +334,11 @@ final class RestoreTest {
 				'tmp_table'    => self::table_name( $wpdb->prefix . $normalized ),
 				'schema_file'  => (string) $entry['schema_file'],
 				'data_file'    => (string) $entry['data_file'],
-				'rows'         => (int) ( $entry['rows'] ?? 0 ),
+				'rows'         => (int) ( $entry['rows'] ?? 0 ) - ( $keys_table ? min( max( 0, (int) ( $entry['secret_rows'] ?? 0 ) ), $keys_max ) : 0 ),
+				// The keys and salts WordPress keeps in the database are counted but never in the dump. A backup
+				// made since 1.3.1 says how many (secret_rows, taken off above: only for the table that holds them,
+				// and never more than there can be); for an older one, up to that many rows of it may be missing.
+				'slack'        => $keys_table && ! isset( $entry['secret_rows'] ) ? $keys_max : 0,
 			);
 		}
 
@@ -372,7 +442,7 @@ final class RestoreTest {
 			foreach ( $tables as $entry ) {
 				$rows = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM %i', $entry['tmp_table'] ) );
 
-				if ( $entry['rows'] > 0 && $rows < $entry['rows'] ) {
+				if ( $entry['rows'] > 0 && $rows < $entry['rows'] - (int) ( $entry['slack'] ?? 0 ) ) {
 					$short[] = $entry['dest_table'] . ' (' . number_format_i18n( $rows ) . ' / ' . number_format_i18n( $entry['rows'] ) . ')';
 				}
 			}

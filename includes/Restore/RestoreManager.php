@@ -459,6 +459,7 @@ class RestoreManager {
 			}
 
 			$job->mark_failed( __( 'Restore was interrupted and cleared by an administrator.', 'wrensafe' ) );
+			self::drop_decrypted_copy( $job->id() );
 			$failed_jobs[] = $job->id();
 		}
 
@@ -490,6 +491,22 @@ class RestoreManager {
 	 * needed (or stored) again.
 	 */
 	public function process_step( RestoreJob $job, string $encryption_password = '' ): void {
+		// One step at a time (AbstractJob::lock_step()): a request the browser sent again after a
+		// proxy timeout answers "busy" instead of running a step that is still running.
+		if ( ! $job->lock_step() ) {
+			return;
+		}
+
+		try {
+			if ( ! $job->is_finished() ) {
+				$this->run_step( $job, $encryption_password );
+			}
+		} finally {
+			$job->unlock_step();
+		}
+	}
+
+	private function run_step( RestoreJob $job, string $encryption_password ): void {
 		$payload = $job->payload();
 		$phase   = $payload['phase'] ?? 'init';
 
@@ -511,6 +528,7 @@ class RestoreManager {
 			$this->drop_restore_staging_tables();
 			$this->release_restore_lock( $job->id() );
 			$this->clear_cancel();
+			self::drop_decrypted_copy( $job->id() );
 			Logger::warning( 'Restore job #' . $job->id() . ' cancelled by user at a safe checkpoint; no changes were applied.', array(), $job->id() );
 			$job->cancel();
 			return;
@@ -590,6 +608,7 @@ class RestoreManager {
 			$this->drop_restore_staging_tables();
 			Logger::info( 'restore_failure_recovery_completed: maintenance disabled, staging tables cleared, destination URLs and plugin safety enforced.', array(), $job->id() );
 			$job->mark_failed( Errors::text( $e ) );
+			self::drop_decrypted_copy( $job->id() );
 			$this->release_restore_lock( $job->id() );
 		}
 	}
@@ -610,12 +629,53 @@ class RestoreManager {
 	}
 
 	/**
+	 * A restore that stopped (failed, cancelled, cleared, or ended by a PHP fatal error) never reads its decrypted copy
+	 * of an encrypted backup again: it goes, with one still being written, so no plain-text copy stays on the server.
+	 */
+	public static function drop_decrypted_copy( int $job_id ): void {
+		// decrypted.wbp, and while it's being written .part and .part.decrypting.tmp.
+		foreach ( (array) glob( FileSystem::job_tmp_dir( $job_id ) . 'decrypted.wbp*' ) as $file ) {
+			wp_delete_file( (string) $file );
+		}
+	}
+
+	/**
+	 * Delete the decrypted copies of encrypted backups nothing uses any more, a day after they were written: from a
+	 * review or a Verify that PHP was stopped in, or a restore left half-way (nothing has happened in it for a day).
+	 */
+	public static function sweep_decrypted_copies(): void {
+		$tmp   = FileSystem::storage_dir() . 'tmp/';
+		$since = time() - DAY_IN_SECONDS;
+
+		foreach ( array_merge( (array) glob( $tmp . 'decrypt-*.wbp*' ), (array) glob( $tmp . 'verify-*.wbp*' ), (array) glob( $tmp . 'job-*/decrypted.wbp*' ) ) as $file ) {
+			$file = (string) $file;
+
+			if ( ! is_file( $file ) || (int) filemtime( $file ) > $since ) {
+				continue;
+			}
+
+			if ( 1 === preg_match( '#/job-(\d+)(?:-[0-9a-f]+)?/decrypted\.wbp#', wp_normalize_path( $file ), $found ) ) {
+				$row = \WPBP\Core\Database\JobsRepository::find( (int) $found[1] );
+
+				// Still going: something happened in it during the last day. updated_at is in the site's time zone.
+				if ( null !== $row && in_array( $row['status'], array( RestoreJob::STATUS_PENDING, RestoreJob::STATUS_RUNNING ), true ) && (int) strtotime( (string) $row['updated_at'] ) > (int) strtotime( current_time( 'mysql' ) ) - DAY_IN_SECONDS ) {
+					continue;
+				}
+			}
+
+			wp_delete_file( $file );
+		}
+	}
+
+	/**
 	 * Log a restore failure and mark the job failed in one place, so every
 	 * early-return failure path in step_init (invalid archive, bad
 	 * password, failed integrity check, …) is as visible in Activity Logs
 	 * as the catch-all in process_step().
 	 */
 	private function fail( RestoreJob $job, string $message ): void {
+		self::drop_decrypted_copy( $job->id() );
+
 		if ( ! empty( $job->payload()['uploaded_file'] ) ) {
 			Logger::error( 'upload_restore_failed: ' . $message, array(), $job->id() );
 		}
@@ -630,6 +690,8 @@ class RestoreManager {
 	 * "Preparing restore failed" always has an exact, findable reason.
 	 */
 	private function fail_preflight( RestoreJob $job, string $message ): void {
+		// Nothing was changed, and a new restore gets its own folder: the decrypted copy of an encrypted backup goes now.
+		FileSystem::delete_directory( $this->tmp_dir_for_job( $job->id() ) );
 		self::release_start( $job->id() );
 		Logger::failed( 'restore_preflight_failed: ' . $message . ' (no changes were made to this site).', array(), $job->id() );
 		$this->fail( $job, $message );
@@ -735,6 +797,14 @@ class RestoreManager {
 			return;
 		}
 
+		// Cleared by an administrator while this step ran: nothing reads the copy any more.
+		$current = RestoreJob::get( $job->id() );
+
+		if ( null === $current || $current->is_finished() ) {
+			self::drop_decrypted_copy( $job->id() );
+			return;
+		}
+
 		if ( ! $done ) {
 			$payload['dec_state'] = $state;
 			$job->set_payload( $payload );
@@ -751,7 +821,7 @@ class RestoreManager {
 			return;
 		}
 
-		if ( ! rename( $decrypted . '.part', $decrypted ) ) {
+		if ( ! FileSystem::move( $decrypted . '.part', $decrypted ) ) {
 			$this->fail_preflight( $job, __( 'The decrypted copy could not be moved into place (check the storage folder permissions).', 'wrensafe' ) );
 			return;
 		}
@@ -806,6 +876,7 @@ class RestoreManager {
 		$result       = $reader->validate();
 
 		if ( ! $result['valid'] ) {
+			$reader->close(); // Windows can't delete a file that is still open.
 			$this->fail_preflight( $job, $result['message'] );
 			return;
 		}
@@ -833,6 +904,7 @@ class RestoreManager {
 		}
 
 		if ( ! $integrity['valid'] ) {
+			$reader->close();
 			$this->fail_preflight( $job, $integrity['message'] );
 			return;
 		}
@@ -846,6 +918,9 @@ class RestoreManager {
 		}
 
 		unset( $payload['verify_cursor'], $payload['preflight_archive'], $payload['verify_logged'] );
+
+		$result['chain'] = (array) ( $reader->read_json( 'backup-chain.json' ) ?? array() );
+		$reader->close();
 
 		$this->complete_preflight( $job, $payload, $archive_path, $result );
 	}
@@ -928,11 +1003,43 @@ class RestoreManager {
 		// each subsequent link) — the database is never chained, since every
 		// backup that includes it exports the full database on its own.
 		$chain_paths = array();
+		$chain       = array();
 		if ( $needs_files && ! empty( $payload['backup_id'] ) ) {
 			$chain = BackupsRepository::get_chain( (int) $payload['backup_id'] );
 			if ( count( $chain ) > 1 ) {
 				$chain_paths = wp_list_pluck( $chain, 'file_path' );
 			}
+		}
+
+		// WordPress's own files are only restored over the very same version of WordPress. A restore writes files one
+		// by one over many requests; halfway through another version's, the site has some of each and can't start, so
+		// the restore can't go on either. Otherwise this site keeps its own WordPress: an older database gets
+		// WordPress's usual update. Code and data from a newer major version need that WordPress first.
+		$backup_wp = self::backup_wp( $result['metadata'] );
+		$site_wp   = (string) get_bloginfo( 'version' );
+
+		if ( $needs_files && in_array( $mode, array( 'full', 'files' ), true ) && in_array( (string) ( $result['manifest']['backup_type'] ?? 'full' ), array( 'full', 'files' ), true ) && self::is_newer_wp( $backup_wp, $site_wp ) ) {
+			$this->fail_preflight(
+				$job,
+				sprintf(
+					/* translators: 1: WordPress version of the backup, 2: WordPress version of this site */
+					__( 'This backup is from WordPress %1$s, and this site has WordPress %2$s. Nothing was changed. Update WordPress on this site to version %1$s or newer, then restore again.', 'wrensafe' ),
+					$backup_wp,
+					$site_wp
+				)
+			);
+			return;
+		}
+
+		$payload['core_version'] = self::core_version( $result['metadata'], $chain, $archive_path );
+
+		// A link of a chain without the backups before it on this site (uploaded, copied into the backups folder
+		// encrypted, so it couldn't be checked when it was added, or its earlier backups deleted) holds only the files
+		// that changed: on its own it would leave the site half restored. Its database is complete, so a database
+		// restore (no files) still goes ahead.
+		if ( $needs_files && in_array( (string) ( $result['chain']['type'] ?? 'full' ), array( 'incremental', 'differential' ), true ) && count( $chain ) < 2 ) {
+			$this->fail_preflight( $job, __( 'This is an incremental backup: it holds only the files that changed since the backups before it, and those aren’t on this site. Restore its database only, or restore the full backup it was made after.', 'wrensafe' ) );
+			return;
 		}
 
 		// WooCommerce Safe Mode: when enabled (default, if WooCommerce is
@@ -1732,7 +1839,20 @@ class RestoreManager {
 			}
 
 			$entry_name = rtrim( $line, "\n" );
-			$restored   = '' === $entry_name ? true : $restorer->restore_entry_step( $reader, $entry_name, $big_state, $deadline );
+
+			// WordPress updated on the server while this restore runs (by the host, WP-CLI…): its files are the new
+			// version's now. An unreadable version.php is one this restore was cut off writing: it goes in again.
+			if ( FileRestorer::is_core_file( (string) $restorer->entry_path( $entry_name ) ) && ! in_array( FileRestorer::installed_wp(), array( '', (string) ( $payload['core_version'] ?? '' ) ), true ) ) {
+				if ( empty( $payload['core_changed'] ) ) {
+					$payload['core_changed'] = true;
+					Logger::warning( 'restore_core_changed: WordPress was updated to ' . FileRestorer::installed_wp() . ' while this restore was running. The rest of WordPress\'s own files in the backup were left out. Reinstall WordPress from Dashboard → Updates.', array(), $job->id() );
+				}
+
+				$entry_name = '';
+				$big_state  = array();
+			}
+
+			$restored = '' === $entry_name ? true : $restorer->restore_entry_step( $reader, $entry_name, $big_state, $deadline );
 
 			if ( null === $restored ) {
 				// A very large file paused mid-copy: resume this same entry next request.
@@ -1836,14 +1956,22 @@ class RestoreManager {
 	private function exclude_unrestorable_entries( array $entries, array $payload, int $job_id ): array {
 		$restorer  = new FileRestorer( self::source_layout( $payload ) );
 		$same_site = $this->is_same_site_restore( $payload );
+		$keep_core = get_bloginfo( 'version' ) !== (string) ( $payload['core_version'] ?? '' );
 		$kept      = array();
 		$skipped   = array(
 			'protected'       => array(),
 			'server_specific' => array(),
+			'core'            => array(),
 		);
 
 		foreach ( $entries as $entry ) {
 			$reason = $restorer->skip_reason( (string) $entry, $same_site );
+
+			// Another version's WordPress files (see complete_preflight()). By its place in the backup too: where
+			// wp-includes is a link to another folder, its destination is refused.
+			if ( '' === $reason && $keep_core && ( FileRestorer::is_core_file( (string) $restorer->entry_path( (string) $entry ) ) || FileRestorer::is_core_file( (string) $restorer->resolve_destination( (string) $entry ) ) ) ) {
+				$reason = 'core';
+			}
 
 			if ( '' === $reason ) {
 				$kept[] = $entry;
@@ -1872,7 +2000,91 @@ class RestoreManager {
 			);
 		}
 
+		if ( ! empty( $skipped['core'] ) ) {
+			Logger::info(
+				sprintf(
+					'restore_core_kept: this site keeps its own WordPress %1$s; the WordPress files in the backup are another version\'s and were left out (%2$d files).',
+					get_bloginfo( 'version' ),
+					count( $skipped['core'] )
+				),
+				array(),
+				$job_id
+			);
+		}
+
 		return $kept;
+	}
+
+	/**
+	 * The version of WordPress whose own files a restore may write: the backup's, when every backup in its chain has
+	 * it; '' for none. They only go in on a site with exactly that version (exclude_unrestorable_entries()). Also
+	 * tells the review before a restore.
+	 *
+	 * @param array<string,mixed>            $metadata The backup's metadata.json.
+	 * @param array<int,array<string,mixed>> $chain    BackupsRepository::get_chain(), or an empty array.
+	 * @param string                         $archive  The backup's file. With it, its version.php (and its baseline's)
+	 *                                                 must be of that version too: backups from before 1.3.1 don't say
+	 *                                                 when WordPress was updated while they were made.
+	 */
+	public static function core_version( array $metadata, array $chain, string $archive = '' ): string {
+		$version = self::backup_wp( $metadata );
+
+		// WordPress was updated while the backup was made (recorded since 1.3.1).
+		if ( isset( $metadata['wp_version_start'] ) && $metadata['wp_version_start'] !== $version ) {
+			return '';
+		}
+
+		if ( count( $chain ) > 1 ) {
+			foreach ( $chain as $link ) {
+				if ( (string) $link['wp_version'] !== $version ) {
+					return '';
+				}
+			}
+		}
+
+		foreach ( array_filter( array( $archive, '' !== $archive && count( $chain ) > 1 ? (string) $chain[0]['file_path'] : '' ) ) as $path ) {
+			if ( ! in_array( self::archived_wp( $path ), array( '', $version ), true ) ) {
+				return '';
+			}
+		}
+
+		return $version;
+	}
+
+	/** The version in a backup's own wp-includes/version.php ('' when it has none, or it can't be read). */
+	private static function archived_wp( string $path ): string {
+		try {
+			$reader = new ArchiveReader( $path );
+			$text   = (string) $reader->read_raw( 'files/root/wp-includes/version.php' );
+			$reader->close();
+		} catch ( \Throwable $e ) {
+			return '';
+		}
+
+		return FileRestorer::wp_version_in( $text );
+	}
+
+	/**
+	 * A backup's WordPress version, or '' when what its metadata.json says isn't one.
+	 *
+	 * @param array<string,mixed> $metadata
+	 */
+	private static function backup_wp( array $metadata ): string {
+		$version = $metadata['wp_version'] ?? '';
+
+		return is_string( $version ) && 1 === preg_match( '/^\d{1,3}\.\d{1,3}[0-9A-Za-z.-]{0,40}$/D', $version ) ? $version : '';
+	}
+
+	/**
+	 * Whether WordPress version $a is of a newer major version than $b (7.2 and 7.1.5; not 7.1.5 and 7.1.4). False
+	 * when either is unknown.
+	 */
+	private static function is_newer_wp( string $a, string $b ): bool {
+		if ( ! preg_match( '/^\d+\.\d+/', $a, $x ) || ! preg_match( '/^\d+\.\d+/', $b, $y ) ) {
+			return false;
+		}
+
+		return version_compare( $x[0], $y[0], '>' );
 	}
 
 	/** A folder path with one trailing slash, or '' when unknown. */

@@ -563,7 +563,18 @@ class TransferServer {
 		$current = get_transient( self::LOCK_TRANSIENT );
 
 		if ( false !== $current && $current !== $token ) {
-			return false;
+			// The transfer holding it can't continue when its key was revoked, used or removed: its session is over,
+			// so its partial file goes and this transfer may start (not after the lock's two hours). A key just used
+			// while its transfer is still saving the backup (its session file is still there) still holds it.
+			$held   = MigrationKeysRepository::find_by_token_hash( hash( 'sha256', (string) $current ) );
+			$in_use = null !== $held && ( 0 === (int) $held['used'] || ( 1 === (int) $held['used'] && file_exists( $this->meta_path( (string) $current ) ) ) );
+
+			if ( $in_use ) {
+				return false;
+			}
+
+			$this->discard_session( (string) $current );
+			Logger::info( 'direct_migration_lock_released: the transfer holding this site\'s migration lock had a key that was revoked, used or removed; its partial file was removed.' );
 		}
 
 		set_transient( self::LOCK_TRANSIENT, $token, self::SESSION_LIFETIME );
@@ -990,7 +1001,14 @@ class TransferServer {
 
 		wp_mkdir_p( FileSystem::backups_dir() );
 
-		if ( ! @rename( $session, $final_path ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged,WordPress.WP.AlternativeFunctions.rename_rename -- falls back to an error response.
+		// The key is used here, in one statement: if it was revoked while this request was on its way, nothing is kept.
+		if ( ! MigrationKeysRepository::claim( (int) $key['id'] ) ) {
+			$this->discard_session( $token );
+			return new \WP_REST_Response( array( 'message' => __( 'The migration key was revoked or already used on the receiving site. Nothing was kept there; generate a new key to send the backup.', 'wrensafe' ) ), 403 );
+		}
+
+		if ( ! FileSystem::move( $session, $final_path ) ) {
+			MigrationKeysRepository::unclaim( (int) $key['id'] );
 			$this->discard_session( $token );
 			return new \WP_REST_Response( array( 'message' => __( 'The backup arrived, but it could not be saved in this site’s backup folder. Check that the folder is writable and the disk has free space.', 'wrensafe' ) ), 500 );
 		}
@@ -1018,7 +1036,7 @@ class TransferServer {
 			)
 		);
 
-		MigrationKeysRepository::mark_used( (int) $key['id'] );
+		MigrationKey::forget( (int) $key['id'] );
 
 		Logger::success( 'direct_migration_received: backup #' . $backup_id . ' received' . ( '' !== $source_url ? ' from ' . $source_url : '' ) . ' (' . size_format( (int) filesize( $final_path ) ) . ( $encrypted ? ', encrypted' : '' ) . '). It is ready to restore under Import / Restore → Local backup.' );
 

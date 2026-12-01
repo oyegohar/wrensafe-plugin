@@ -379,10 +379,13 @@ class UploadAjax {
 		if ( ! $result['valid'] && ! empty( $result['requires_password'] ) ) {
 			$final_path = FileSystem::uploads_dir() . $upload_id . '.wbp';
 
-			if ( ! rename( $part_path, $final_path ) ) {
+			// Windows can't rename (or delete) a file that is still open: the reader lets go of it first.
+			$reader->close();
+
+			if ( ! FileSystem::move( $part_path, $final_path ) ) {
 				self::discard_session( $upload_id );
-				Logger::failed( 'upload_finalize_failed: could not move the assembled file into the import directory for ' . $filename . ' (check permissions).' );
-				wp_send_json_error( array( 'message' => __( 'Upload failed: the server could not move the finished file into place (check file permissions).', 'wrensafe' ) ), 500 );
+				Logger::failed( 'upload_finalize_failed: could not move the assembled file into the import directory for ' . $filename . ' (another program may be holding it, such as an antivirus scan, or the folder is not writable).' );
+				wp_send_json_error( array( 'message' => __( 'Upload failed: the server could not move the finished file into place. Another program may be holding it (an antivirus scan, for example), or the folder isn’t writable. Try again in a moment.', 'wrensafe' ) ), 500 );
 			}
 
 			wp_delete_file( self::meta_path( $upload_id ) );
@@ -407,9 +410,10 @@ class UploadAjax {
 		}
 
 		if ( ! $result['valid'] ) {
+			$detail = $reader->open_detail();
+			$reader->close();
 			self::discard_session( $upload_id );
 
-			$detail = $reader->open_detail();
 			Logger::failed( 'upload_archive_validation_failed: ' . $filename . ' — ' . $result['message'] . ( '' !== $detail ? ' [' . $detail . ']' : '' ) . ' (user #' . $user . ').' );
 			/* translators: %s: why the uploaded file is not a usable backup */
 			wp_send_json_error( array( 'message' => sprintf( __( 'The upload finished, but the file isn’t a usable backup: %s', 'wrensafe' ), $result['message'] ) ) );
@@ -420,6 +424,7 @@ class UploadAjax {
 		$missing_entry = self::first_missing_structure_entry( $reader, $result['manifest'] );
 
 		if ( null !== $missing_entry ) {
+			$reader->close();
 			self::discard_session( $upload_id );
 			Logger::failed( 'upload_archive_validation_failed: ' . $filename . ' — ' . $missing_entry . ' (user #' . $user . ').' );
 			/* translators: %s: what is missing from the backup */
@@ -428,12 +433,16 @@ class UploadAjax {
 
 		$changes = $reader->get_change_summary();
 
+		// Windows can't rename a file that is still open (ZipArchive keeps it open until it is closed): 1.3.0 failed
+		// every upload there with "The process cannot access the file because it is being used by another process".
+		$reader->close();
+
 		$final_path = FileSystem::uploads_dir() . $upload_id . '.wbp';
 
-		if ( ! rename( $part_path, $final_path ) ) {
+		if ( ! FileSystem::move( $part_path, $final_path ) ) {
 			self::discard_session( $upload_id );
-			Logger::failed( 'upload_finalize_failed: could not move the assembled file into the import directory for ' . $filename . ' (check permissions).' );
-			wp_send_json_error( array( 'message' => __( 'Upload failed: the server could not move the finished file into place (check file permissions).', 'wrensafe' ) ), 500 );
+			Logger::failed( 'upload_finalize_failed: could not move the assembled file into the import directory for ' . $filename . ' (another program may be holding it, such as an antivirus scan, or the folder is not writable).' );
+			wp_send_json_error( array( 'message' => __( 'Upload failed: the server could not move the finished file into place. Another program may be holding it (an antivirus scan, for example), or the folder isn’t writable. Try again in a moment.', 'wrensafe' ) ), 500 );
 		}
 
 		wp_delete_file( self::meta_path( $upload_id ) );
@@ -461,6 +470,7 @@ class UploadAjax {
 				'destination_prefix' => $wpdb->prefix,
 				'destination_wp'     => get_bloginfo( 'version' ),
 				'destination_php'    => PHP_VERSION,
+				'core_version'       => \WPBP\Restore\RestoreManager::core_version( $result['metadata'], array(), $final_path ),
 			)
 		);
 	}
@@ -538,6 +548,7 @@ class UploadAjax {
 				'destination_prefix' => $wpdb->prefix,
 				'destination_wp'     => get_bloginfo( 'version' ),
 				'destination_php'    => PHP_VERSION,
+				'core_version'       => \WPBP\Restore\RestoreManager::core_version( $result['metadata'], array() ),
 			)
 		);
 	}

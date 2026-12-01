@@ -68,10 +68,14 @@ final class Changelog {
 
 	/** This user hasn't opened the Changelog since Wrensafe was updated (never on a new install). */
 	public static function has_news(): bool {
-		$seen = (string) get_user_meta( get_current_user_id(), self::SEEN, true );
-		$from = '' !== $seen ? $seen : (string) get_option( 'wpbp_version', WPBP_VERSION );
+		return version_compare( self::seen_from(), WPBP_VERSION, '<' );
+	}
 
-		return version_compare( $from, WPBP_VERSION, '<' );
+	/** The newest version this user has seen the news of: the Changelog or "What's new", else the one Wrensafe was installed at. */
+	public static function seen_from(): string {
+		$seen = (string) get_user_meta( get_current_user_id(), self::SEEN, true );
+
+		return '' !== $seen ? $seen : (string) get_option( 'wpbp_version', WPBP_VERSION );
 	}
 
 	public static function mark_seen(): void {

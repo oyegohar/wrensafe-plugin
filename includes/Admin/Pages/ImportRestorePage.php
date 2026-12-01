@@ -78,6 +78,7 @@ class ImportRestorePage extends AbstractPage {
 		$backup_id     = isset( $_GET['backup_id'] ) ? absint( $_GET['backup_id'] ) : 0; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
 		$local_backup  = $backup_id ? BackupsRepository::find( $backup_id ) : null;
 		$active_source = $local_backup ? 'local' : 'upload';
+		$folder_count  = CapabilityManager::current_user_can( CapabilityManager::CREATE_BACKUPS ) ? count( \WPBP\Backup\FolderBackups::find() ) : 0;
 		?>
 		<ol class="wpbp-steps">
 			<li class="wpbp-step is-active"><?php esc_html_e( '1. Choose source', 'wrensafe' ); ?></li>
@@ -99,6 +100,19 @@ class ImportRestorePage extends AbstractPage {
 						<span class="dashicons <?php echo esc_attr( $icon ); ?> wpbp-tile-icon"></span>
 						<strong><?php echo esc_html( $label ); ?></strong>
 						<span><?php echo esc_html( $description ); ?></span>
+						<?php if ( 'local' === $key && $folder_count > 0 ) : ?>
+							<span class="wpbp-found-count wpbp-folder-count">
+								<?php
+								echo esc_html(
+									sprintf(
+										/* translators: %s: number of backup files */
+										_n( '%s file found in the folder', '%s files found in the folder', $folder_count, 'wrensafe' ),
+										number_format_i18n( $folder_count )
+									)
+								);
+								?>
+							</span>
+						<?php endif; ?>
 					</button>
 				<?php endforeach; ?>
 			</div>
@@ -140,6 +154,7 @@ class ImportRestorePage extends AbstractPage {
 		<?php $local_backups = BackupsRepository::list_all(); ?>
 		<div class="wpbp-card wpbp-import-source-panel" data-source="local" id="wpbp-local-restore-card" <?php echo 'local' === $active_source ? '' : 'hidden'; ?>>
 			<h2><?php esc_html_e( 'Restore a local backup', 'wrensafe' ); ?></h2>
+			<?php \WPBP\Backup\FolderBackups::render( 'import' ); ?>
 			<?php if ( empty( $local_backups ) ) : ?>
 				<p class="wpbp-limit-note"><?php esc_html_e( 'No local backups found. Create a backup first.', 'wrensafe' ); ?></p>
 			<?php else : ?>
@@ -265,7 +280,7 @@ class ImportRestorePage extends AbstractPage {
 				<button type="button" class="wpbp-selectable-card is-selected" data-wpbp-select="restore-mode" data-value="full" role="radio" aria-checked="true">
 					<span class="dashicons dashicons-update wpbp-tile-icon" aria-hidden="true"></span>
 					<strong><?php esc_html_e( 'Full restore', 'wrensafe' ); ?></strong>
-					<span><?php esc_html_e( 'Database and all files.', 'wrensafe' ); ?></span>
+					<span><?php esc_html_e( 'Database and files. WordPress itself only if the version is the same.', 'wrensafe' ); ?></span>
 				</button>
 				<button type="button" class="wpbp-selectable-card" data-wpbp-select="restore-mode" data-value="database" role="radio" aria-checked="false">
 					<span class="dashicons dashicons-database wpbp-tile-icon" aria-hidden="true"></span>
@@ -275,7 +290,7 @@ class ImportRestorePage extends AbstractPage {
 				<button type="button" class="wpbp-selectable-card" data-wpbp-select="restore-mode" data-value="files" role="radio" aria-checked="false">
 					<span class="dashicons dashicons-media-default wpbp-tile-icon" aria-hidden="true"></span>
 					<strong><?php esc_html_e( 'Files only', 'wrensafe' ); ?></strong>
-					<span><?php esc_html_e( 'Everything except the database.', 'wrensafe' ); ?></span>
+					<span><?php esc_html_e( 'All files, not the database. WordPress itself only if the version is the same.', 'wrensafe' ); ?></span>
 				</button>
 				<button type="button" class="wpbp-selectable-card" data-wpbp-select="restore-mode" data-value="uploads" role="radio" aria-checked="false">
 					<span class="dashicons dashicons-format-image wpbp-tile-icon" aria-hidden="true"></span>
@@ -310,7 +325,7 @@ class ImportRestorePage extends AbstractPage {
 				<h4><?php esc_html_e( 'What happens when you restore', 'wrensafe' ); ?></h4>
 				<ol id="wpbp-next-steps-list">
 					<li data-step="verify"><?php Icons::render( 'shield', 16 ); ?><span><?php esc_html_e( 'Every file in the backup is checked against its checksum first — a damaged backup is rejected before anything changes.', 'wrensafe' ); ?></span></li>
-					<li data-step="rollback"><?php Icons::render( 'restore', 16 ); ?><span><?php esc_html_e( 'A rollback point of this site’s current database is saved, so you can undo the restore.', 'wrensafe' ); ?></span></li>
+					<li data-step="rollback"><?php Icons::render( 'restore', 16 ); ?><span><?php esc_html_e( 'A rollback point of this site’s current database is saved, so you can put the database back. It doesn’t include files.', 'wrensafe' ); ?></span></li>
 					<li data-step="maintenance"><?php Icons::render( 'clock', 16 ); ?><span><?php esc_html_e( 'Visitors see a short maintenance page while the restore runs. Keep this tab open until it finishes.', 'wrensafe' ); ?></span></li>
 					<li data-step="login"><?php Icons::render( 'lock', 16 ); ?><span><?php esc_html_e( 'A database restore replaces user accounts, so you’ll sign in again afterwards — with a login from the backup.', 'wrensafe' ); ?></span></li>
 				</ol>

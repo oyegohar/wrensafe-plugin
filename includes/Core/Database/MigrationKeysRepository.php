@@ -45,6 +45,44 @@ class MigrationKeysRepository {
 		return $row ? $row : null;
 	}
 
+	/** This site's keys for receiving a backup, newest first. */
+	public static function recent( int $limit ): array {
+		global $wpdb;
+
+		return (array) $wpdb->get_results(
+			$wpdb->prepare( 'SELECT id, token_hash, expires_at, ip_restriction, used, created_at FROM %i WHERE direction = %s ORDER BY id DESC LIMIT %d', self::table(), 'incoming', $limit ),
+			ARRAY_A
+		);
+	}
+
+	/** Makes a key unusable (used = 2: revoked), only while it hasn't been used. Whether it was changed. */
+	public static function revoke( int $id ): bool {
+		global $wpdb;
+
+		return 1 === (int) $wpdb->query(
+			$wpdb->prepare( 'UPDATE %i SET used = 2 WHERE id = %d AND used = 0', self::table(), $id )
+		);
+	}
+
+	/**
+	 * Uses an unused key, in one statement: a key revoked a moment before (or used by another request) can't be used
+	 * again. Whether this request used it.
+	 */
+	public static function claim( int $id ): bool {
+		global $wpdb;
+
+		return 1 === (int) $wpdb->query(
+			$wpdb->prepare( 'UPDATE %i SET used = 1 WHERE id = %d AND used = 0', self::table(), $id )
+		);
+	}
+
+	/** Undoes claim() when the backup couldn't be saved after all, so the key can be tried again. */
+	public static function unclaim( int $id ): void {
+		global $wpdb;
+
+		$wpdb->query( $wpdb->prepare( 'UPDATE %i SET used = 0 WHERE id = %d AND used = 1', self::table(), $id ) );
+	}
+
 	public static function mark_used( int $id ): void {
 		global $wpdb;
 

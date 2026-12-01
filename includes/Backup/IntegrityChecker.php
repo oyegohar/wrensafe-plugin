@@ -218,6 +218,7 @@ class IntegrityChecker {
 				'checked_files'          => 0,
 				'checked_database_files' => 0,
 				'requires_password'      => ! empty( $result['requires_password'] ),
+				'decryption_failed'      => ! empty( $result['decryption_failed'] ),
 			);
 		}
 

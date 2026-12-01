@@ -26,7 +26,7 @@ class RollbackPage extends AbstractPage {
 	}
 
 	protected function get_subtitle(): string {
-		return __( 'A rollback point is created automatically before every restore, so a restore can always be undone.', 'wrensafe' );
+		return __( 'The database is saved as a rollback point before every restore, so you can put it back. Files aren’t part of a rollback point.', 'wrensafe' );
 	}
 
 	protected function required_capability(): string {
@@ -49,7 +49,7 @@ class RollbackPage extends AbstractPage {
 		?>
 		<div class="wpbp-card">
 			<h2><?php esc_html_e( 'Rollback points', 'wrensafe' ); ?></h2>
-			<p class="description"><?php esc_html_e( 'Roll back puts the database back exactly as it was just before that restore. You review it first, like any restore.', 'wrensafe' ); ?></p>
+			<p class="description"><?php esc_html_e( 'Roll back puts the database back as it was just before that restore, without the tables left out of backups under Settings. You review it first, like any restore.', 'wrensafe' ); ?></p>
 			<?php if ( empty( $points ) ) : ?>
 				<p><?php esc_html_e( 'No rollback points yet. They are created automatically before your first restore.', 'wrensafe' ); ?></p>
 			<?php else : ?>
