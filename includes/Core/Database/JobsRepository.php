@@ -76,6 +76,16 @@ class JobsRepository {
 	}
 
 	/**
+	 * Marks the job changed now, only if nothing changed it since $updated_at: true for exactly one of two requests
+	 * that ask at once (a page taking over a stopped restore on a server without step locks).
+	 */
+	public static function touch_if_unchanged( int $id, string $updated_at ): bool {
+		global $wpdb;
+
+		return 1 === (int) $wpdb->query( $wpdb->prepare( 'UPDATE %i SET updated_at = %s WHERE id = %d AND updated_at = %s', self::table(), current_time( 'mysql' ), $id, $updated_at ) );
+	}
+
+	/**
 	 * List recent jobs of a given type, newest first.
 	 */
 	public static function list_by_type( string $job_type, int $limit = 20 ): array {

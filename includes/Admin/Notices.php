@@ -10,6 +10,8 @@ namespace WPBP\Admin;
 use WPBP\Admin\Pages\FixLinksPage;
 use WPBP\Restore\LinkCheck;
 use WPBP\Restore\PostRestoreIntegrityChecker;
+use WPBP\Restore\RestoreManager;
+use WPBP\Restore\RestoreSiteMaintenance;
 use WPBP\Security\CapabilityManager;
 use WPBP\Security\NonceManager;
 
@@ -24,6 +26,7 @@ class Notices {
 		// The post-restore plugin-deactivation warning: on the Dashboard, the
 		// Plugins screen and Wrensafe's pages, until dismissed (a week at most).
 		add_action( 'admin_notices', array( $this, 'render_restore_integrity_notice' ) );
+		add_action( 'admin_notices', array( $this, 'render_unfinished_restore_notice' ) );
 		add_action( 'admin_init', array( $this, 'register_privacy_policy_content' ) );
 		add_action( 'admin_notices', array( $this, 'render_folder_notice' ) );
 		add_action( 'network_admin_notices', array( $this, 'render_folder_notice' ) );
@@ -142,6 +145,43 @@ class Notices {
 	}
 
 	/**
+	 * A restore stopped part-way: its page was closed or reloaded, and the browser runs its steps (since 1.3.2). On
+	 * every admin screen but Import / Restore, which carries it on by itself: the site isn't whole until it finishes.
+	 */
+	public function render_unfinished_restore_notice(): void {
+		if ( ! CapabilityManager::current_user_can( CapabilityManager::RESTORE_BACKUPS ) ) {
+			return;
+		}
+
+		$screen = function_exists( 'get_current_screen' ) ? get_current_screen() : null;
+
+		if ( $screen && false !== strpos( (string) $screen->id, 'wrensafe-import-restore' ) ) {
+			return;
+		}
+
+		// A minute without a step: no page is running it.
+		if ( null === RestoreManager::unfinished( MINUTE_IN_SECONDS ) ) {
+			return;
+		}
+
+		echo '<div class="notice notice-warning wpbp-notice">';
+		echo '<p><strong>' . esc_html__( 'Wrensafe: a restore didn’t finish.', 'wrensafe' ) . '</strong></p>';
+		echo '<p>' . esc_html__( 'Its page was closed or reloaded while it ran. Continue it now so the site is complete again.', 'wrensafe' );
+
+		if ( RestoreSiteMaintenance::is_enabled() ) {
+			echo ' ' . esc_html__( 'Until then, visitors see a maintenance page.', 'wrensafe' );
+		}
+
+		echo '</p>';
+		printf(
+			'<p><a href="%s" class="button button-primary">%s</a></p>',
+			esc_url( admin_url( 'admin.php?page=wrensafe-import-restore' ) ),
+			esc_html__( 'Continue the restore', 'wrensafe' )
+		);
+		echo '</div>';
+	}
+
+	/**
 	 * Warn the admin that one or more plugins were deactivated after a restore
 	 * because their files were incomplete (Issue 11). Dismissible; dismissing
 	 * clears the stored payload. Shown where an administrator lands after a
@@ -208,6 +248,7 @@ class Notices {
 			__( 'This site uses Wrensafe to make backups. A backup is a copy of the whole site: its database and its files, including any personal data they hold, such as user accounts, comments, orders and form entries. Backups are kept on this site\'s server, in a storage folder that is protected from web access, and are deleted when an administrator deletes them or when a schedule\'s retention limit removes older ones.', 'wrensafe' ),
 			__( 'Wrensafe sends data away from this server only in these cases. If an administrator sets up remote storage (FTP/FTPS or S3-compatible storage), a copy of each backup is sent to that server. If an administrator moves the site with Direct Migration, a backup is sent to the other site they choose. The security scan asks WordPress.org (api.wordpress.org) for the checksums of the WordPress core files; like every request WordPress makes, it includes this site\'s address. If email notifications are turned on, emails about backups and restores are sent to the addresses set in Wrensafe\'s settings.', 'wrensafe' ),
 			__( 'Wrensafe sends no data to its developers. An administrator can also download a backup or import a backup from another address; importing only downloads the file to this site.', 'wrensafe' ),
+			__( 'Wrensafe’s Activity Logs record which user took some actions, by name or by user ID, such as uploading a backup, changing settings or clearing the logs.', 'wrensafe' ),
 		);
 
 		wp_add_privacy_policy_content(

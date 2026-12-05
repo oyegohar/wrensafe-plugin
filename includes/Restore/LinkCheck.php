@@ -1278,7 +1278,7 @@ final class LinkCheck {
 					'at'     => time(),
 				);
 
-				Logger::success( 'link_fix_completed: ' . (int) $s['rows'] . ' rows changed (' . count( $pairs ) . ' replacements), backup #' . (int) ( $s['backup_id'] ?? 0 ) . ' made first.' );
+				Logger::success( 'link_fix_completed: ' . (int) $s['rows'] . ' rows changed (' . count( $pairs ) . ' replacements); a database backup was made first: ' . \WPBP\Core\Database\BackupsRepository::describe( (int) ( $s['backup_id'] ?? 0 ) ) . '.' );
 
 				// Check again (the screen goes on with the same token): what is left is shown, usually
 				// files that weren't in the backup.

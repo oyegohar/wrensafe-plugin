@@ -81,7 +81,7 @@ class MigrationAssistantPage extends AbstractPage {
 				<div class="wpbp-progress-bar"><div class="wpbp-progress-bar-fill" style="width:0%"></div></div>
 				<span class="wpbp-progress-percent">0%</span>
 			</div>
-			<p class="wpbp-progress-status wpbp-ma-current-step"></p>
+			<p role="status" aria-live="polite" class="wpbp-progress-status wpbp-ma-current-step"></p>
 			<ul class="wpbp-verify-checklist wpbp-ma-checklist"></ul>
 		</div>
 

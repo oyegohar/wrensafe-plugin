@@ -15,6 +15,8 @@ use WPBP\Admin\SupportUs;
 use WPBP\Core\LimitsManager;
 use WPBP\Core\Settings;
 use WPBP\Core\SettingsTransfer;
+use WPBP\Restore\RestoreManager;
+use WPBP\Restore\RestoreSiteMaintenance;
 use WPBP\Security\CapabilityManager;
 use WPBP\Utils\Paths;
 
@@ -306,14 +308,40 @@ class SettingsPage extends AbstractPage {
 		\WPBP\Admin\McpSettings::render();
 	}
 
+	/**
+	 * Is a restore stuck? A restore that didn't finish is continued first (1.3.2): clearing the lock marks it failed and
+	 * leaves the site as the restore left it. "No restore is running" only when no restore job is running, no lock is
+	 * held and no maintenance page is up; the button stays for a maintenance page left behind.
+	 */
 	private function render_restore_lock_card(): void {
+		// A minute without a step, as the Dashboard notice: a restore another tab is running now isn't "stopped".
+		$unfinished = RestoreManager::unfinished( MINUTE_IN_SECONDS );
+		$running    = array_filter(
+			\WPBP\Core\Database\JobsRepository::list_by_type( 'restore', 20 ),
+			static function ( array $row ): bool {
+				return 'running' === (string) $row['status'];
+			}
+		);
+		$busy       = null !== $unfinished || array() !== $running || RestoreManager::is_locked() || RestoreSiteMaintenance::is_enabled() || file_exists( Paths::root() . '/.maintenance' );
 		?>
 		<div class="wpbp-card">
 			<h2><?php esc_html_e( 'Is a restore stuck?', 'wrensafe' ); ?></h2>
-			<p class="wpbp-limit-note">
-				<?php esc_html_e( 'If the site stays in maintenance mode or a restore never finishes, this ends maintenance mode, releases the restore lock and marks the stuck restore as failed.', 'wrensafe' ); ?>
-			</p>
-			<button type="button" id="wpbp-clear-restore-lock" class="button button-primary"><?php esc_html_e( 'Clear restore lock', 'wrensafe' ); ?></button>
+			<?php if ( null !== $unfinished && CapabilityManager::current_user_can( CapabilityManager::RESTORE_BACKUPS ) ) : ?>
+				<p><?php esc_html_e( 'A restore didn’t finish: its page was closed or reloaded while it ran. Continue it first, so the site is complete again.', 'wrensafe' ); ?></p>
+				<p><a class="button button-primary" href="<?php echo esc_url( admin_url( 'admin.php?page=wrensafe-import-restore' ) ); ?>"><?php esc_html_e( 'Continue the restore', 'wrensafe' ); ?></a></p>
+				<p class="wpbp-limit-note">
+					<?php esc_html_e( 'If it can’t continue, Clear restore lock ends maintenance mode and marks the restore as failed. The site stays as the restore left it; Rollback can put the database back.', 'wrensafe' ); ?>
+				</p>
+			<?php elseif ( $busy ) : ?>
+				<p class="wpbp-limit-note">
+					<?php esc_html_e( 'If the site stays in maintenance mode or a restore never finishes, this ends maintenance mode, releases the restore lock and marks the stuck restore as failed.', 'wrensafe' ); ?>
+				</p>
+			<?php else : ?>
+				<p class="wpbp-limit-note">
+					<?php esc_html_e( 'No restore is running. If visitors still see a maintenance page after a restore, Clear restore lock ends it.', 'wrensafe' ); ?>
+				</p>
+			<?php endif; ?>
+			<button type="button" id="wpbp-clear-restore-lock" class="button"><?php esc_html_e( 'Clear restore lock', 'wrensafe' ); ?></button>
 			<span id="wpbp-clear-restore-lock-msg" style="margin-left:12px;display:none;"></span>
 		</div>
 
@@ -769,7 +797,7 @@ class SettingsPage extends AbstractPage {
 					<td>
 						<textarea id="wpbp-custom-excluded-paths" class="large-text" rows="3"
 							name="<?php echo esc_attr( $name ); ?>[custom_excluded_paths]"
-							placeholder="<?php echo esc_attr( ltrim( Paths::relative_to_root( Paths::uploads_dir() ) . '/large-videos', '/' ) ); ?>"><?php echo esc_textarea( (string) ( $settings['custom_excluded_paths'] ?? '' ) ); ?></textarea>
+							placeholder="<?php echo esc_attr( sprintf( /* translators: %s: an example of what to type */ __( 'e.g. %s', 'wrensafe' ), ltrim( Paths::relative_to_root( Paths::uploads_dir() ) . '/large-videos', '/' ) ) ); ?>"><?php echo esc_textarea( (string) ( $settings['custom_excluded_paths'] ?? '' ) ); ?></textarea>
 						<p class="description"><?php esc_html_e( 'One path per line, relative to the site folder. Everything under these paths is left out.', 'wrensafe' ); ?></p>
 					</td>
 				</tr>
@@ -779,7 +807,7 @@ class SettingsPage extends AbstractPage {
 						<input type="text" id="wpbp-custom-excluded-extensions" class="regular-text"
 							name="<?php echo esc_attr( $name ); ?>[custom_excluded_extensions]"
 							value="<?php echo esc_attr( (string) ( $settings['custom_excluded_extensions'] ?? '' ) ); ?>"
-							placeholder="mp4, mov" />
+							placeholder="<?php echo esc_attr( sprintf( /* translators: %s: an example of what to type */ __( 'e.g. %s', 'wrensafe' ), 'mp4, mov' ) ); ?>" />
 						<p class="description"><?php esc_html_e( 'File extensions to leave out, separated by commas.', 'wrensafe' ); ?></p>
 					</td>
 				</tr>

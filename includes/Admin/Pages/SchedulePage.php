@@ -39,7 +39,6 @@ class SchedulePage extends AbstractPage {
 		}
 
 		$schedules = SchedulesRepository::list_all();
-		$date_time = get_option( 'date_format' ) . ' ' . get_option( 'time_format' );
 
 		// Two schedules: the whole site (or files) and, separately, the
 		// database, which changes far more often. Existing schedules keep
@@ -92,8 +91,8 @@ class SchedulePage extends AbstractPage {
 					<?php foreach ( $schedules as $row ) : ?>
 						<tr data-schedule-id="<?php echo esc_attr( $row['id'] ); ?>">
 							<td><?php echo esc_html( \WPBP\Admin\Labels::backup_type( (string) $row['backup_type'] ) ); ?></td>
-							<td><?php echo esc_html( $row['last_run_at'] ? mysql2date( $date_time, $row['last_run_at'] ) : '—' ); ?></td>
-							<td><?php echo esc_html( $row['enabled'] && $row['next_run_at'] ? mysql2date( $date_time, $row['next_run_at'] ) : __( 'Paused', 'wrensafe' ) ); ?></td>
+							<td><?php echo $row['last_run_at'] ? wp_kses( \WPBP\Utils\Time::local_time_markup( (string) $row['last_run_at'], true, true ), \WPBP\Admin\Kses::allowed() ) : '—'; ?></td>
+							<td><?php echo $row['enabled'] && $row['next_run_at'] ? wp_kses( \WPBP\Utils\Time::local_time_markup( (string) $row['next_run_at'], true, true ), \WPBP\Admin\Kses::allowed() ) : esc_html__( 'Paused', 'wrensafe' ); ?></td>
 							<td><?php echo esc_html( $row['last_status'] ? \WPBP\Admin\Labels::status( (string) $row['last_status'] ) : '—' ); ?></td>
 							<td class="wpbp-backup-actions">
 								<button type="button" class="button button-small wpbp-sch-run-now"><?php esc_html_e( 'Run now', 'wrensafe' ); ?></button>
@@ -110,7 +109,7 @@ class SchedulePage extends AbstractPage {
 
 		<div class="wpbp-card wpbp-backup-progress" id="wpbp-schedule-progress" hidden>
 			<div class="wpbp-progress-bar"><div class="wpbp-progress-bar-fill" style="width:0%"></div></div>
-			<p class="wpbp-progress-status"></p>
+			<p role="status" aria-live="polite" class="wpbp-progress-status"></p>
 		</div>
 		<?php
 	}
@@ -142,7 +141,12 @@ class SchedulePage extends AbstractPage {
 			<table class="form-table" role="presentation">
 				<tr>
 					<th scope="row"><?php esc_html_e( 'Status', 'wrensafe' ); ?></th>
-					<td><label><input type="checkbox" class="wpbp-sch-enabled" id="<?php echo esc_attr( $id ); ?>-enabled" <?php checked( $enabled ); ?> /> <?php echo esc_html( $is_db ? __( 'Back up the database automatically', 'wrensafe' ) : __( 'Back up automatically', 'wrensafe' ) ); ?></label></td>
+					<td><label><input type="checkbox" class="wpbp-sch-enabled" id="<?php echo esc_attr( $id ); ?>-enabled" <?php checked( $enabled ); ?> /> <?php echo esc_html( $is_db ? __( 'Back up the database automatically', 'wrensafe' ) : __( 'Back up automatically', 'wrensafe' ) ); ?></label>
+						<?php if ( null === $schedule && $enabled ) : ?>
+							<?php // Ticked as a suggestion: it isn't a schedule until it is saved (the page reloads then). ?>
+							<p class="description wpbp-sch-unsaved"><strong><?php esc_html_e( 'Not scheduled yet.', 'wrensafe' ); ?></strong> <?php esc_html_e( 'Nothing runs until you choose Save schedule.', 'wrensafe' ); ?></p>
+						<?php endif; ?>
+					</td>
 				</tr>
 				<tr>
 					<th scope="row"><label for="<?php echo esc_attr( $id ); ?>-frequency"><?php esc_html_e( 'How often', 'wrensafe' ); ?></label></th>
@@ -158,7 +162,12 @@ class SchedulePage extends AbstractPage {
 					<th scope="row"><label for="<?php echo esc_attr( $id ); ?>-time"><?php esc_html_e( 'At', 'wrensafe' ); ?></label></th>
 					<td>
 						<input type="time" class="wpbp-sch-time" id="<?php echo esc_attr( $id ); ?>-time" value="<?php echo esc_attr( substr( (string) $value( 'run_time', $is_db ? '03:00' : '02:00' ), 0, 5 ) ); ?>" />
-						<p class="description"><?php esc_html_e( 'Site time. A quiet hour is best.', 'wrensafe' ); ?></p>
+						<p class="description">
+							<?php
+							/* translators: %s: the site's time zone, for example Europe/London or UTC */
+							echo esc_html( sprintf( __( 'Site time (%s). A quiet hour is best.', 'wrensafe' ), \WPBP\Utils\Time::site_zone_label() ) );
+							?>
+						</p>
 					</td>
 				</tr>
 				<?php if ( $is_db ) : ?>

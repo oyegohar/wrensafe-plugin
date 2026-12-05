@@ -21,8 +21,38 @@ class ServerInfo {
 	}
 
 	public static function db_version(): string {
+		return self::database_label();
+	}
+
+	/**
+	 * The database server and its real version. MariaDB 10.x answers "5.5.5-10.11.6-MariaDB" to PHP before 8.0.16,
+	 * so $wpdb->db_version() says 5.5.5 and an old-version warning followed on most MariaDB hosts (1.3.2).
+	 *
+	 * @return array{name:string,version:string}
+	 */
+	public static function database(): array {
 		global $wpdb;
-		return (string) $wpdb->db_version();
+
+		$info = (string) $wpdb->db_server_info();
+
+		if ( false !== stripos( $info, 'mariadb' ) && 1 === preg_match( '/^(?:5\.5\.5-)?(\d+(?:\.\d+)*)/', $info, $match ) ) {
+			return array(
+				'name'    => 'MariaDB',
+				'version' => $match[1],
+			);
+		}
+
+		return array(
+			'name'    => 'MySQL',
+			'version' => (string) $wpdb->db_version(),
+		);
+	}
+
+	/** "MariaDB 10.11.6" or "MySQL 8.0.36". */
+	public static function database_label(): string {
+		$database = self::database();
+
+		return $database['name'] . ' ' . $database['version'];
 	}
 
 	public static function memory_limit(): string {

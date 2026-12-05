@@ -33,6 +33,7 @@ final class Kses {
 				'title'          => true,
 				'data-utc'       => true,
 				'data-with-time' => true,
+				'data-with-zone' => true,
 				'aria-hidden'    => true,
 			);
 		}

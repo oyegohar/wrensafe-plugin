@@ -194,7 +194,7 @@ class BackupAjax {
 		}
 
 		BackupManager::request_cancel( $job_id );
-		\WPBP\Utils\Logger::warning( 'backup_cancel_requested: job #' . $job_id . ' cancellation requested by user.', array(), $job_id );
+		\WPBP\Utils\Logger::warning( 'backup_cancel_requested: Cancel was chosen; the backup stops at its next step.', array(), $job_id );
 
 		wp_send_json_success( $job->to_array() );
 	}
@@ -262,7 +262,7 @@ class BackupAjax {
 				$step  = $job->current_step();
 
 				\WPBP\Utils\Logger::failed(
-					sprintf( 'backup_failed: job #%d killed by a fatal PHP error/timeout during %s (%s) — %s in %s:%d', $job_id, $phase, $step, $error['message'], basename( $error['file'] ), $error['line'] ),
+					sprintf( 'backup_failed: The backup stopped: a PHP error or time limit while %s (%s): %s (%s:%d)', \WPBP\Backup\BackupManager::log_step( $phase ), $step, $error['message'], basename( $error['file'] ), $error['line'] ),
 					array(),
 					$job_id
 				);
@@ -270,7 +270,7 @@ class BackupAjax {
 				$job->mark_failed(
 					sprintf(
 						/* translators: %s: backup step label */
-						__( 'Backup failed during %s: the server stopped the request (fatal error or timeout).', 'wrensafe' ),
+						__( 'Backup failed during %s: the server stopped the request (a PHP error or a time limit). Try again; if it stops at the same step, Activity Logs has the details for support.', 'wrensafe' ),
 						'' !== $step ? $step : $phase
 					)
 				);

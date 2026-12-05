@@ -74,7 +74,7 @@ class StagingPage extends AbstractPage {
 
 				<div class="wpbp-card wpbp-backup-progress" id="wpbp-stg-progress" hidden>
 					<div class="wpbp-progress-bar"><div class="wpbp-progress-bar-fill" style="width:0%"></div></div>
-					<p class="wpbp-progress-status"></p>
+					<p role="status" aria-live="polite" class="wpbp-progress-status"></p>
 				</div>
 			</div>
 		<?php else : ?>
@@ -86,7 +86,7 @@ class StagingPage extends AbstractPage {
 						<tr><td><strong><?php esc_html_e( 'URL', 'wrensafe' ); ?></strong></td><td><a href="<?php echo esc_url( $site['url'] ); ?>" target="_blank"><?php echo esc_html( $site['url'] ); ?></a></td></tr>
 						<tr><td><strong><?php esc_html_e( 'Status', 'wrensafe' ); ?></strong></td><td><span class="wpbp-backup-status wpbp-backup-status-<?php echo esc_attr( 'active' === $site['status'] ? 'completed' : 'verifying' ); ?>"><?php echo esc_html( \WPBP\Admin\Labels::status( (string) $site['status'] ) ); ?></span></td></tr>
 						<tr><td><strong><?php esc_html_e( 'Password protected', 'wrensafe' ); ?></strong></td><td><?php echo $site['password_protected'] ? esc_html__( 'Yes', 'wrensafe' ) : esc_html__( 'No', 'wrensafe' ); ?></td></tr>
-						<tr><td><strong><?php esc_html_e( 'Last synced', 'wrensafe' ); ?></strong></td><td><?php echo $site['last_synced_at'] ? esc_html( mysql2date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), $site['last_synced_at'] ) ) : '—'; ?></td></tr>
+						<tr><td><strong><?php esc_html_e( 'Last synced', 'wrensafe' ); ?></strong></td><td><?php echo $site['last_synced_at'] ? wp_kses( \WPBP\Utils\Time::local_time_markup( (string) $site['last_synced_at'] ), \WPBP\Admin\Kses::allowed() ) : '—'; ?></td></tr>
 						</tbody>
 					</table>
 
@@ -97,7 +97,7 @@ class StagingPage extends AbstractPage {
 
 					<div class="wpbp-card wpbp-backup-progress" id="wpbp-stg-progress" hidden>
 						<div class="wpbp-progress-bar"><div class="wpbp-progress-bar-fill" style="width:0%"></div></div>
-						<p class="wpbp-progress-status"></p>
+						<p role="status" aria-live="polite" class="wpbp-progress-status"></p>
 					</div>
 				</div>
 			<?php endforeach; ?>

@@ -112,7 +112,7 @@ final class S3Target implements RemoteTarget {
 
 		if ( is_wp_error( $response ) ) {
 			/* translators: %s: error message */
-			throw new \RuntimeException( esc_html( sprintf( __( 'Couldn’t reach the storage service: %s', 'wrensafe' ), $response->get_error_message() ) ) );
+			throw new \RuntimeException( esc_html( sprintf( __( 'Couldn’t reach the storage service. Check the endpoint in Settings → Remote storage, and that this server may connect to it. The reason: %s', 'wrensafe' ), $response->get_error_message() ) ) );
 		}
 
 		// A CaseInsensitiveDictionary, not an array: (array) would expose its

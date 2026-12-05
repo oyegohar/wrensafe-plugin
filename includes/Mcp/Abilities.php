@@ -373,8 +373,50 @@ final class Abilities {
 		try {
 			return call_user_func( array( self::class, $def['method'] ), $input );
 		} catch ( \Throwable $e ) {
-			return new \WP_Error( 'wrensafe_mcp_failed', Errors::text( $e ) );
+			return new \WP_Error( 'wrensafe_mcp_failed', self::for_assistant( Errors::text( $e ) ) );
 		}
+	}
+
+	/**
+	 * Text an assistant receives, which goes on to the AI provider: without this server's folders, the database's name
+	 * and user, or the table prefix, which a database or PHP error can quote (1.3.2).
+	 */
+	private static function for_assistant( string $text ): string {
+		global $wpdb;
+
+		if ( '' === $text ) {
+			return $text;
+		}
+
+		// The site's folders and Wrensafe's storage folder (it may be outside the site), as PHP and as WordPress write
+		// them (Windows: both kinds of slash). strtr() replaces the longest match first.
+		$folders = array();
+
+		foreach ( array(
+			'[backup folder]' => \WPBP\Utils\FileSystem::storage_dir(),
+			'wp-content'      => WP_CONTENT_DIR,
+			'[site folder]'   => ABSPATH,
+		) as $label => $folder ) {
+			foreach ( array( untrailingslashit( (string) $folder ), untrailingslashit( wp_normalize_path( (string) $folder ) ) ) as $form ) {
+				if ( strlen( $form ) > 1 && ! isset( $folders[ $form ] ) ) {
+					$folders[ $form ] = $label;
+				}
+			}
+		}
+
+		$text = strtr( $text, $folders );
+
+		// Where MySQL's errors quote them: a user before its host, a database before its table.
+		foreach ( array_filter( array( defined( 'DB_NAME' ) ? (string) DB_NAME : '', defined( 'DB_USER' ) ? (string) DB_USER : '' ) ) as $name ) {
+			$text = (string) preg_replace( '/([\'`])' . preg_quote( $name, '/' ) . '(?=[\'`.@])/', '$1[hidden]', $text );
+		}
+
+		// WordPress's default prefix tells nothing, and replacing it would change function names (wp_…) in PHP errors.
+		if ( in_array( (string) $wpdb->base_prefix, array( '', 'wp_' ), true ) ) {
+			return $text;
+		}
+
+		return (string) preg_replace( '/(?<![A-Za-z0-9_])' . preg_quote( (string) $wpdb->base_prefix, '/' ) . '(?=[A-Za-z0-9_])/', '{prefix}', $text );
 	}
 
 	/** The input in the log, short and without long text. */
@@ -452,10 +494,15 @@ final class Abilities {
 			$cards[] = array(
 				'time'    => (string) $item['time'],
 				'kind'    => (string) $item['kind'],
-				'title'   => (string) $item['title'],
+				'title'   => self::for_assistant( (string) $item['title'] ),
 				'status'  => (string) $item['status'],
-				'summary' => (string) $item['summary'],
-				'facts'   => array_values( (array) $item['facts'] ),
+				'summary' => self::for_assistant( (string) $item['summary'] ),
+				'facts'   => array_map(
+					static function ( $fact ) {
+						return is_string( $fact ) ? self::for_assistant( $fact ) : $fact;
+					},
+					array_values( (array) $item['facts'] )
+				),
 			);
 		}
 
@@ -524,10 +571,10 @@ final class Abilities {
 			'type'      => (string) $row['job_type'],
 			'status'    => (string) $row['status'],
 			'progress'  => (int) $row['progress'],
-			'step'      => (string) $row['current_step'],
-			'error'     => (string) $row['error_message'],
+			'step'      => self::for_assistant( (string) $row['current_step'] ),
+			'error'     => self::for_assistant( (string) $row['error_message'] ),
 			'backup_id' => (int) ( is_array( $result ) ? ( $result['backup_id'] ?? 0 ) : 0 ),
-			'message'   => (string) ( is_array( $result ) ? ( $result['message'] ?? '' ) : '' ),
+			'message'   => self::for_assistant( (string) ( is_array( $result ) ? ( $result['message'] ?? '' ) : '' ) ),
 		);
 	}
 
@@ -664,7 +711,15 @@ final class Abilities {
 			return self::links_summary( LinkCheck::state() );
 		}
 
-		$state = LinkCheck::start( array() );
+		$current = LinkCheck::state();
+
+		// A check someone is running (on Fix Links) isn't replaced: the assistant gets its progress.
+		if ( 'checking' === ( $current['status'] ?? '' ) && time() - (int) ( $current['touched'] ?? $current['started'] ?? 0 ) < LinkCheck::STALLED_SECONDS ) {
+			return self::links_summary( $current );
+		}
+
+		// As Fix Links starts it: the old addresses a restore recorded, and that restore, are kept (1.3.2).
+		$state = LinkCheck::start( (array) ( $current['addresses'] ?? array() ), (int) ( $current['restore'] ?? 0 ) );
 
 		if ( is_wp_error( $state ) ) {
 			throw new \RuntimeException( esc_html( $state->get_error_message() ) );
@@ -696,7 +751,7 @@ final class Abilities {
 			'type'          => 'verify',
 			'status'        => 'failed' === ( $state['status'] ?? '' ) ? 'failed' : ( 'completed' === ( $state['status'] ?? '' ) ? 'completed' : 'running' ),
 			'progress'      => (int) ( $state['progress'] ?? 0 ),
-			'message'       => (string) ( $state['message'] ?? $state['current_step'] ?? '' ),
+			'message'       => self::for_assistant( (string) ( $state['message'] ?? $state['current_step'] ?? '' ) ),
 			'checked_files' => (int) ( $state['summary']['checked_files'] ?? $state['checked_files'] ?? 0 ),
 		);
 	}

@@ -255,7 +255,7 @@ class LogsPage extends AbstractPage {
 					<?php if ( isset( $statuses[ $status ] ) ) : ?>
 						<span class="wpbp-tl-status"><?php echo esc_html( $statuses[ $status ] ); ?></span>
 					<?php endif; ?>
-					<time class="wpbp-tl-time" datetime="<?php echo esc_attr( mysql2date( 'c', (string) $item['time'] ) ); ?>"><?php echo esc_html( mysql2date( (string) get_option( 'time_format' ), (string) $item['time'] ) ); ?></time>
+					<time class="wpbp-tl-time" datetime="<?php echo esc_attr( mysql2date( 'c', (string) $item['time'] ) ); ?>" data-utc="<?php echo esc_attr( \WPBP\Utils\Time::utc_iso_from_mysql( (string) $item['time'] ) ); ?>"><?php echo esc_html( mysql2date( (string) get_option( 'time_format' ), (string) $item['time'] ) ); ?></time>
 				</header>
 				<p class="wpbp-tl-summary"><?php echo esc_html( (string) $item['summary'] ); ?></p>
 				<?php if ( $item['facts'] ) : ?>
@@ -277,7 +277,7 @@ class LogsPage extends AbstractPage {
 							<?php foreach ( $steps as $step ) : ?>
 								<?php $code = ActivityTimeline::code( (string) $step['message'] ); ?>
 								<li class="is-<?php echo esc_attr( (string) $step['level'] ); ?>">
-									<time datetime="<?php echo esc_attr( mysql2date( 'c', (string) $step['created_at'] ) ); ?>"><?php echo esc_html( mysql2date( 'H:i:s', (string) $step['created_at'] ) ); ?></time>
+									<time datetime="<?php echo esc_attr( mysql2date( 'c', (string) $step['created_at'] ) ); ?>" data-utc="<?php echo esc_attr( \WPBP\Utils\Time::utc_iso_from_mysql( (string) $step['created_at'] ) ); ?>" data-seconds="1"><?php echo esc_html( mysql2date( 'H:i:s', (string) $step['created_at'] ) ); ?></time>
 									<span class="wpbp-tl-step-level"><?php echo esc_html( \WPBP\Admin\Labels::log_level( (string) $step['level'] ) ); ?></span>
 									<span class="wpbp-tl-step-text">
 										<?php echo esc_html( ActivityTimeline::sentence( (string) $step['message'] ) ); ?>

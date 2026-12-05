@@ -181,7 +181,6 @@ final class FolderBackups {
 
 		$found = self::find();
 		$count = count( $found );
-		$when  = get_option( 'date_format' ) . ' ' . get_option( 'time_format' );
 		?>
 		<div class="wpbp-folder-backups" data-context="<?php echo esc_attr( 'import' === $context ? 'import' : 'browser' ); ?>">
 			<div class="wpbp-folder-scan">
@@ -211,20 +210,22 @@ final class FolderBackups {
 							<li class="wpbp-found-item">
 								<span class="wpbp-foreign-logo" aria-hidden="true"><?php Icons::render( 'archive', 20 ); ?></span>
 								<span class="wpbp-found-text">
-									<strong><?php echo esc_html( $file['name'] ); ?></strong>
+									<strong id="<?php echo esc_attr( 'wpbp-found-name-' . $file['id'] ); ?>"><?php echo esc_html( $file['name'] ); ?></strong>
 									<span class="wpbp-found-meta">
 										<?php
-										echo esc_html(
-											size_format( $file['size'] ) . ' · ' . sprintf(
+										// In the viewer's time, as the backups listed below it (Time::local_time_markup()).
+										echo wp_kses(
+											esc_html( size_format( $file['size'] ) ) . ' · ' . sprintf(
 												/* translators: %s: date and time the file last changed */
-												__( 'last changed %s', 'wrensafe' ),
-												wp_date( $when, $file['modified'] )
-											)
+												esc_html__( 'last changed %s', 'wrensafe' ),
+												\WPBP\Utils\Time::local_time_markup( wp_date( 'Y-m-d H:i:s', (int) $file['modified'] ) )
+											),
+											\WPBP\Admin\Kses::allowed()
 										);
 										?>
 									</span>
 								</span>
-								<button type="button" class="button button-primary wpbp-folder-add" data-file="<?php echo esc_attr( $file['id'] ); ?>" data-busy="<?php esc_attr_e( 'Checking…', 'wrensafe' ); ?>" aria-label="<?php echo esc_attr( sprintf( /* translators: %s: backup file name */ __( 'Add %s to your backups', 'wrensafe' ), $file['name'] ) ); ?>"><?php esc_html_e( 'Add to backups', 'wrensafe' ); ?></button>
+								<button type="button" class="button button-primary wpbp-folder-add" data-file="<?php echo esc_attr( $file['id'] ); ?>" data-busy="<?php esc_attr_e( 'Checking…', 'wrensafe' ); ?>" aria-describedby="<?php echo esc_attr( 'wpbp-found-name-' . $file['id'] ); ?>"><?php esc_html_e( 'Add to backups', 'wrensafe' ); ?></button>
 							</li>
 						<?php endforeach; ?>
 					</ul>
@@ -415,7 +416,7 @@ final class FolderBackups {
 			);
 		}
 
-		Logger::success( 'backup_folder_added: ' . basename( $path ) . ' (' . size_format( (int) filesize( $path ) ) . ( $encrypted ? ', encrypted' : '' ) . ( '' !== $source ? ', made on ' . $source : '' ) . ') was found in the backups folder and added as backup #' . $backup_id . '.' );
+		Logger::success( 'backup_folder_added: ' . basename( $path ) . ' (' . size_format( (int) filesize( $path ) ) . ( $encrypted ? ', encrypted' : '' ) . ( '' !== $source ? ', made on ' . $source : '' ) . ') was found in the backups folder and added.' );
 
 		return array(
 			'ok'        => true,

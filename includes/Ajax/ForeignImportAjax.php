@@ -198,6 +198,7 @@ class ForeignImportAjax {
 				'monogram' => ServerBackups::MONOGRAMS[ $set['format'] ] ?? '',
 				'folder'   => $set['folder'],
 				'date'     => wp_date( (string) get_option( 'date_format' ) . ' ' . (string) get_option( 'time_format' ), $set['date'] ),
+				'date_utc' => gmdate( 'Y-m-d\\TH:i:s\\Z', (int) $set['date'] ), // The browser shows it in the viewer's time.
 				'size'     => $set['size'],
 				'files'    => count( $set['files'] ),
 			);

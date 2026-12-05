@@ -71,14 +71,14 @@ class HealthCheck {
 	}
 
 	private function check_database_version(): void {
-		global $wpdb;
+		$database = \WPBP\Utils\ServerInfo::database();
+		$label    = \WPBP\Utils\ServerInfo::database_label();
 
-		$version = $wpdb->db_version();
-
-		if ( version_compare( $version, '5.6', '>=' ) ) {
-			$this->add( __( 'Database version', 'wrensafe' ), 'pass', $version );
+		// MariaDB 10.1 is of MySQL 5.6's time (MariaDB went from 5.5 to 10.0).
+		if ( version_compare( $database['version'], 'MariaDB' === $database['name'] ? '10.1' : '5.6', '>=' ) ) {
+			$this->add( __( 'Database version', 'wrensafe' ), 'pass', $label );
 		} else {
-			$this->add( /* translators: %s: database server version */ __( 'Database version', 'wrensafe' ), 'warning', sprintf( __( '%s is older than recommended.', 'wrensafe' ), $version ), 5 );
+			$this->add( /* translators: %s: database server and version, for example MySQL 5.5 */ __( 'Database version', 'wrensafe' ), 'warning', sprintf( __( '%s is older than recommended.', 'wrensafe' ), $label ), 5 );
 		}
 	}
 

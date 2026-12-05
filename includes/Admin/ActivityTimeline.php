@@ -438,7 +438,7 @@ final class ActivityTimeline {
 		return self::sentence( (string) $rows[0]['message'] );
 	}
 
-	/** "backup_completed: full backup job #4 completed." → "Full backup job #4 completed." */
+	/** "backup_completed: Full website backup made: site.wbp (2 MB)." → "Full website backup made: site.wbp (2 MB)." */
 	public static function sentence( string $message ): string {
 		if ( 1 === preg_match( '/^[a-z0-9_]+:\s+(.*)$/s', $message, $m ) ) {
 			$message = $m[1];

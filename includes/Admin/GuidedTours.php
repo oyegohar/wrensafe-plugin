@@ -136,16 +136,16 @@ final class GuidedTours {
 
 		return array(
 			'whatsnew'   => array(
-				/* translators: %s: Wrensafe version */
-				'title' => sprintf( __( 'What’s new in %s', 'wrensafe' ), '1.3.0' ),
-				'text'  => __( 'AI assistants, Restore Test, the activity timeline and more, where to find them.', 'wrensafe' ),
+				/* translators: 1: the earlier Wrensafe version, 2: the later one */
+				'title' => sprintf( __( 'What’s new in %1$s and %2$s', 'wrensafe' ), '1.3.1', '1.3.2' ),
+				'text'  => __( 'Restore in fewer steps, restores that keep going, Direct Migration keys and backups you copy in, where to find them.', 'wrensafe' ),
 				'icon'  => 'dashicons-star-filled',
 				'steps' => array(
 					self::stop( AdminMenu::TOP_SLUG, array( '.wpbp-brandbar-changelog' ), __( 'Every release, in one place', 'wrensafe' ), __( 'Changelog in the header lists what changed in every version. A dot appears here after an update.', 'wrensafe' ) ),
-					self::stop( 'wrensafe-settings', array( '#wpbp-ai-intro', '#wpbp-mcp-connect' ), __( 'AI assistants', 'wrensafe' ), __( 'Connect Claude, Cursor, Codex or Gemini in four steps. They can check your backups and make and test them; you approve every restore yourself.', 'wrensafe' ), '', 'ai' ),
-					self::stop( 'wrensafe-browser', array( '.wpbp-backups-table tbody tr:first-child .wpbp-backup-actions', '.wpbp-backups-table', '.wpbp-browser-heading' ), __( 'Restore Test', 'wrensafe' ), __( 'Under ⋯ on a backup, Test restore restores it into a temporary copy and checks it, so you know it works before you need it.', 'wrensafe' ), 'tr' ),
-					self::stop( 'wrensafe-logs', array( '.wpbp-tl-totals', '.wpbp-tl' ), __( 'Activity Logs, as a timeline', 'wrensafe' ), __( 'Each backup, restore or update is one card, with the reason when something went wrong and its steps one click away.', 'wrensafe' ) ),
-					self::stop( 'wrensafe-import-restore', array( '#wpbp-found-callout', '#wpbp-import-source-grid' ), __( 'Backups from other plugins', 'wrensafe' ), __( 'Wrensafe finds UpdraftPlus, Duplicator and other plugins’ backups on the server and restores one without uploading it.', 'wrensafe' ) ),
+					self::stop( 'wrensafe-browser', array( '.wpbp-backups-table tbody tr:first-child .wpbp-restore-backup-link', '.wpbp-backups-table', '.wpbp-browser-heading' ), __( 'Restore in fewer steps', 'wrensafe' ), __( 'Restore on a backup opens its review straight away. A backup from a newer WordPress says what can be restored now, and what waits for a WordPress update.', 'wrensafe' ), 'tr' ),
+					self::stop( 'wrensafe-import-restore', array( '#wpbp-import-source-grid' ), __( 'Restores that keep going', 'wrensafe' ), __( 'If the page is closed or reloaded while a restore runs, come back here and it carries on. Until then the Dashboard reminds you.', 'wrensafe' ) ),
+					self::stop( 'wrensafe-browser', array( '.wpbp-folder-backups', '.wpbp-browser-heading' ), __( 'Backups you copy in', 'wrensafe' ), __( 'Copied a .wbp file into the backups folder over FTP or a file manager? It shows up here. Add it with one click: no upload.', 'wrensafe' ) ),
+					self::stop( 'wrensafe-direct-migration', array( '#wpbp-mig-keys', '#wpbp-mig-generate' ), __( 'Direct Migration', 'wrensafe' ), __( 'A key stays on screen with a countdown until it expires, every key is listed, and the site you move can make its backup right there before sending it.', 'wrensafe' ), '.wpbp-card' ),
 				),
 			),
 			'everything' => array(

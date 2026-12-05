@@ -104,7 +104,7 @@ final class RestoreTest {
 				// tab then finds it stopped and does nothing, instead of removing this new test's copy.
 				if ( 'running' === $other->status() ) {
 					$other->cancel();
-					Logger::warning( 'restore_test_abandoned: restore test #' . $other->id() . ' had stopped answering for 10 minutes; stopped and its temporary copy removed before a new test.', array(), $other->id() );
+					Logger::warning( 'restore_test_abandoned: the Restore Test of ' . BackupsRepository::describe( (int) ( $other->payload()['backup_id'] ?? 0 ), false ) . ' had stopped answering for 10 minutes; it was stopped and its temporary copy removed before a new test.', array(), $other->id() );
 				}
 
 				self::cleanup( $other );
@@ -223,7 +223,7 @@ final class RestoreTest {
 			// Still running: the test stops here, and that step removes the temporary copy when it ends (run_step()).
 			if ( 'running' === $job->status() ) {
 				$job->cancel();
-				Logger::warning( 'restore_test_cancelled: restore test of backup #' . (int) $job->payload()['backup_id'] . ' stopped by user #' . get_current_user_id() . ' while a step was still running; its temporary copy is removed when that step ends.', array(), $job->id() );
+				Logger::warning( 'restore_test_cancelled: the Restore Test of ' . BackupsRepository::describe( (int) $job->payload()['backup_id'], false ) . ' was stopped by ' . wp_get_current_user()->display_name . ' while a step was still running; its temporary copy is removed when that step ends.', array(), $job->id() );
 			}
 
 			return;
@@ -242,7 +242,7 @@ final class RestoreTest {
 		}
 
 		self::cleanup( $job );
-		Logger::warning( 'restore_test_cancelled: restore test of backup #' . (int) $job->payload()['backup_id'] . ' stopped by user #' . get_current_user_id() . '; its temporary copy was removed.', array(), $job->id() );
+		Logger::warning( 'restore_test_cancelled: the Restore Test of ' . BackupsRepository::describe( (int) $job->payload()['backup_id'], false ) . ' was stopped by ' . wp_get_current_user()->display_name . '; its temporary copy was removed.', array(), $job->id() );
 		$job->cancel();
 	}
 
@@ -566,10 +566,10 @@ final class RestoreTest {
 		update_option( self::RESULTS, array_slice( $results, 0, 200, true ), false );
 
 		if ( $ok ) {
-			Logger::success( 'restore_test_passed: backup #' . $backup_id . ' restores. ' . $message, array(), $job->id() );
+			Logger::success( 'restore_test_passed: ' . BackupsRepository::describe( (int) $backup_id ) . ' restores. ' . $message, array(), $job->id() );
 			$job->mark_completed( array( 'message' => $message ) );
 		} else {
-			Logger::failed( 'restore_test_failed: backup #' . $backup_id . ' wouldn’t restore: ' . $message, array(), $job->id() );
+			Logger::failed( 'restore_test_failed: ' . BackupsRepository::describe( (int) $backup_id, false ) . ' wouldn’t restore: ' . $message, array(), $job->id() );
 			$job->mark_failed( $message );
 		}
 	}

@@ -105,7 +105,7 @@ class Time {
 	 * from escaped parts; print it with
 	 * wp_kses( Time::local_time_markup( … ), \WPBP\Admin\Kses::allowed() ).
 	 */
-	public static function local_time_markup( string $mysql_datetime, bool $with_time = true ): string {
+	public static function local_time_markup( string $mysql_datetime, bool $with_time = true, bool $with_zone = false ): string {
 		$utc = self::utc_iso_from_mysql( $mysql_datetime );
 
 		$format   = get_option( 'date_format' ) . ( $with_time ? ' ' . get_option( 'time_format' ) : '' );
@@ -116,13 +116,28 @@ class Time {
 		}
 
 		return sprintf(
-			'<span class="wpbp-local-time" data-utc="%1$s" data-with-time="%2$s" title="%3$s">%4$s</span>',
+			'<span class="wpbp-local-time" data-utc="%1$s" data-with-time="%2$s"%5$s title="%3$s">%4$s</span>',
 			esc_attr( $utc ),
 			$with_time ? '1' : '0',
 			/* translators: %s: backup time in UTC */
 			esc_attr( sprintf( __( 'Stored (UTC): %s', 'wrensafe' ), $utc ) ),
-			esc_html( $fallback )
+			esc_html( $fallback ),
+			$with_zone ? ' data-with-zone="1"' : '' // The zone after the time ("7:00 AM GMT+5"), where site and viewer times meet.
 		);
+	}
+
+	/**
+	 * The site's time zone as people read it: "Europe/London", or "UTC" / "UTC+05:30" for a site set to an offset
+	 * (WordPress's default is UTC+0).
+	 */
+	public static function site_zone_label(): string {
+		$zone = wp_timezone_string();
+
+		if ( 1 === preg_match( '/^[+-]\d{2}:\d{2}$/', $zone ) ) {
+			return '+00:00' === $zone || '-00:00' === $zone ? 'UTC' : 'UTC' . $zone;
+		}
+
+		return $zone;
 	}
 
 	/**

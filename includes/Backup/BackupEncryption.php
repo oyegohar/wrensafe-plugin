@@ -177,7 +177,7 @@ class BackupEncryption {
 
 		if ( ! $this->gcm_available() ) {
 			if ( ! $this->encrypt_stream( $source_path, $tmp_path, $password ) ) {
-				throw new \RuntimeException( esc_html__( 'Backup encryption failed.', 'wrensafe' ) );
+				throw new \RuntimeException( esc_html__( 'Backup encryption failed. Try again; if it fails again, make the backup without encryption and see Activity Logs for the reason.', 'wrensafe' ) );
 			}
 
 			return true;
@@ -238,7 +238,7 @@ class BackupEncryption {
 			if ( false === $cipher ) {
 				fclose( $in );
 				fclose( $out );
-				throw new \RuntimeException( esc_html__( 'Backup encryption failed.', 'wrensafe' ) );
+				throw new \RuntimeException( esc_html__( 'Backup encryption failed. Try again; if it fails again, make the backup without encryption and see Activity Logs for the reason.', 'wrensafe' ) );
 			}
 
 			$record = pack( 'N', strlen( $cipher ) ) . $nonce . $cipher . $tag;
@@ -246,7 +246,7 @@ class BackupEncryption {
 			if ( fwrite( $out, $record ) !== strlen( $record ) ) {
 				fclose( $in );
 				fclose( $out );
-				throw new \RuntimeException( esc_html__( 'Backup encryption failed: the disk may be full.', 'wrensafe' ) );
+				throw new \RuntimeException( esc_html__( 'Backup encryption failed: the disk may be full. Free some disk space (old backups can be deleted in the Backup Browser) and try again.', 'wrensafe' ) );
 			}
 
 			$state['in']  = (int) $state['in'] + strlen( $plain );

@@ -53,6 +53,24 @@ final class WhatsNew {
 	 */
 	public static function highlights(): array {
 		$releases = array(
+			'1.3.2' => array(
+				array(
+					'icon' => 'restore',
+					'tag'  => __( 'Improved', 'wrensafe' ),
+					'name' => __( 'Restore in fewer steps', 'wrensafe' ),
+					'text' => __( 'Restore in the Backup Browser opens the review of that backup straight away. A backup from a newer WordPress says what can be restored now, and what waits for a WordPress update.', 'wrensafe' ),
+					'try'  => __( 'Open the Backup Browser', 'wrensafe' ),
+					'url'  => admin_url( 'admin.php?page=wrensafe-browser' ),
+				),
+				array(
+					'icon' => 'refresh',
+					'tag'  => __( 'Improved', 'wrensafe' ),
+					'name' => __( 'Restores that keep going', 'wrensafe' ),
+					'text' => __( 'If the page is closed or reloaded while a restore runs, it carries on when you come back, and the Dashboard reminds you until it does. Wrensafe now asks before you leave a page where it is still working.', 'wrensafe' ),
+					'try'  => __( 'Open Import / Restore', 'wrensafe' ),
+					'url'  => admin_url( 'admin.php?page=wrensafe-import-restore' ),
+				),
+			),
 			'1.3.1' => array(
 				array(
 					'icon' => 'globe',

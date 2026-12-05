@@ -79,7 +79,7 @@ class StagingManager {
 					$job->mark_failed( __( 'Unknown staging phase.', 'wrensafe' ) );
 			}
 		} catch ( \Throwable $e ) {
-			Logger::error( 'Staging job #' . $job->id() . ' failed: ' . Errors::text( $e ), array(), $job->id() );
+			Logger::error( 'staging_failed: Making the staging site failed: ' . Errors::text( $e ), array(), $job->id() );
 			$job->mark_failed( Errors::text( $e ) );
 		}
 	}

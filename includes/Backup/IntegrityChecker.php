@@ -107,7 +107,7 @@ class IntegrityChecker {
 		// Fallback: explicit chunked streaming hash for builds where hash_file
 		// is unavailable or returned false.
 		if ( ! function_exists( 'hash_init' ) ) {
-			return new \WP_Error( 'wpbp_checksum_no_hash_ext', __( 'The PHP hash extension is unavailable, so the backup checksum could not be calculated.', 'wrensafe' ) );
+			return new \WP_Error( 'wpbp_checksum_no_hash_ext', __( 'The PHP hash extension is unavailable, so the backup checksum could not be calculated. Ask your host to enable it.', 'wrensafe' ) );
 		}
 
 		$handle = is_readable( $path ) ? fopen( $path, 'rb' ) : false; // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen

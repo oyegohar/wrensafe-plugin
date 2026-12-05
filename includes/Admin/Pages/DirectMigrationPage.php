@@ -108,7 +108,7 @@ class DirectMigrationPage extends AbstractPage {
 
 				<div class="wpbp-card wpbp-backup-progress" id="wpbp-mig-progress" hidden>
 					<div class="wpbp-progress-bar"><div class="wpbp-progress-bar-fill" style="width:0%"></div></div>
-					<p class="wpbp-progress-status"></p>
+					<p role="status" aria-live="polite" class="wpbp-progress-status"></p>
 				</div>
 			<?php endif; ?>
 		</div>

@@ -12,6 +12,7 @@
 namespace WPBP\Ajax;
 
 use WPBP\Core\Database\BackupsRepository;
+use WPBP\Core\Database\JobsRepository;
 use WPBP\Restore\ArchiveReader;
 use WPBP\Restore\RestoreJob;
 use WPBP\Restore\RestoreManager;
@@ -258,7 +259,18 @@ class RestoreAjax {
 			wp_send_json_error( array( 'message' => __( 'Restore job not found.', 'wrensafe' ) ), 404 );
 		}
 
-		wp_send_json_success( $job->to_array() );
+		// Seconds since its last step: a page continuing a restore waits until nobody runs it (RestoreManager::
+		// resume_idle()), then takes it over in one write (claim); of two pages asking at once, only one gets it.
+		$data  = array_merge( $job->to_array(), array( 'idle' => $job->seconds_idle() ) );
+		$claim = isset( $_POST['claim'] ) ? absint( $_POST['claim'] ) : 0;
+
+		$data['idle_needed'] = RestoreManager::resume_idle();
+
+		if ( 1 === $claim && RestoreJob::STATUS_RUNNING === $job->status() && $job->seconds_idle() >= RestoreManager::resume_idle() ) {
+			$data['claimed'] = JobsRepository::touch_if_unchanged( $job->id(), $job->updated_at() );
+		}
+
+		wp_send_json_success( $data );
 	}
 
 	/**
@@ -295,9 +307,6 @@ class RestoreAjax {
 			wp_send_json_success( $job->to_array() );
 		}
 
-		// Issued once, on the first (authenticated) step of the job.
-		$new_resume_key = $by_key ? '' : RestoreManager::issue_resume_key( $job );
-
 		self::register_fatal_error_guard( $job_id );
 
 		// Only used transiently if this step happens to be the init step of
@@ -305,7 +314,9 @@ class RestoreAjax {
 		// Used verbatim (see preview()).
 		$encryption_password = isset( $_POST['encryption_password'] ) ? (string) filter_var( wp_unslash( $_POST['encryption_password'] ), FILTER_UNSAFE_RAW ) : '';
 
-		( new RestoreManager() )->process_step( $job, $encryption_password );
+		// The resume key: issued on the first (authenticated) step of the job, and again to a page that continues it
+		// without one; under the step lock (RestoreManager::process_step()).
+		$new_resume_key = ( new RestoreManager() )->process_step( $job, $encryption_password, $by_key ? null : '' === $resume_key );
 
 		// A successful restore that replaced the database (and therefore the
 		// users table) leaves the current auth cookie/session potentially out
@@ -373,7 +384,7 @@ class RestoreAjax {
 				$phase   = (string) ( $payload['phase'] ?? 'unknown' );
 
 				Logger::failed(
-					sprintf( 'restore_failed: restore job #%d killed by a fatal PHP error during %s in %s:%d — %s', $job_id, $phase, basename( $error['file'] ), $error['line'], $error['message'] ),
+					sprintf( 'restore_failed: The restore stopped: a PHP error while %s (%s:%d): %s', RestoreManager::log_step( $phase ), basename( $error['file'] ), $error['line'], $error['message'] ),
 					array(),
 					$job_id
 				);

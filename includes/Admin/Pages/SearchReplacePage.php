@@ -73,14 +73,14 @@ class SearchReplacePage extends AbstractPage {
 				<tr>
 					<th scope="row"><label for="wpbp-sr-search"><?php esc_html_e( 'Search for', 'wrensafe' ); ?></label></th>
 					<td>
-						<input type="text" id="wpbp-sr-search" class="large-text code" autocomplete="off" spellcheck="false" placeholder="<?php echo esc_attr( 'http://old-site.example' ); ?>" value="<?php echo esc_attr( (string) ( $asked['search'] ?? '' ) ); ?>" required />
+						<input type="text" id="wpbp-sr-search" class="large-text code" autocomplete="off" spellcheck="false" placeholder="<?php echo esc_attr( sprintf( /* translators: %s: an example of what to type */ __( 'e.g. %s', 'wrensafe' ), 'http://old-site.example' ) ); ?>" value="<?php echo esc_attr( (string) ( $asked['search'] ?? '' ) ); ?>" required />
 						<p class="description"><?php esc_html_e( 'Exact text, case-sensitive.', 'wrensafe' ); ?></p>
 					</td>
 				</tr>
 				<tr>
 					<th scope="row"><label for="wpbp-sr-replace"><?php esc_html_e( 'Replace with', 'wrensafe' ); ?></label></th>
 					<td>
-						<input type="text" id="wpbp-sr-replace" class="large-text code" autocomplete="off" spellcheck="false" placeholder="<?php echo esc_attr( home_url() ); ?>" value="<?php echo esc_attr( (string) ( $asked['replace'] ?? '' ) ); ?>" />
+						<input type="text" id="wpbp-sr-replace" class="large-text code" autocomplete="off" spellcheck="false" placeholder="<?php echo esc_attr( sprintf( /* translators: %s: an example of what to type */ __( 'e.g. %s', 'wrensafe' ), home_url() ) ); ?>" value="<?php echo esc_attr( (string) ( $asked['replace'] ?? '' ) ); ?>" />
 						<p class="description"><?php esc_html_e( 'Leave empty to remove the text.', 'wrensafe' ); ?></p>
 					</td>
 				</tr>
@@ -137,7 +137,7 @@ class SearchReplacePage extends AbstractPage {
 				<div class="wpbp-progress-bar"><div class="wpbp-progress-bar-fill" style="width:0%"></div></div>
 				<span class="wpbp-progress-percent">0%</span>
 			</div>
-			<p class="wpbp-progress-status" id="wpbp-sr-status"></p>
+			<p role="status" aria-live="polite" class="wpbp-progress-status" id="wpbp-sr-status"></p>
 			<div id="wpbp-sr-summary"></div>
 			<table class="widefat striped wpbp-sr-results wpbp-is-hidden" id="wpbp-sr-results">
 				<thead>

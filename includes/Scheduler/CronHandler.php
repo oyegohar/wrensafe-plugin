@@ -106,7 +106,7 @@ class CronHandler {
 
 		foreach ( $old as $backup ) {
 			if ( ! ScheduleManager::delete_backup( $backup ) ) {
-				Logger::error( 'Incremental cleanup skipped backup #' . $backup['id'] . ': file path resolves outside the backups directory.' );
+				Logger::error( 'Incremental cleanup skipped ' . $backup['file_name'] . ': its file path is outside the backups folder.' );
 				continue;
 			}
 			++$removed;

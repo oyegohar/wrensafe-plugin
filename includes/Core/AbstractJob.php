@@ -140,6 +140,25 @@ abstract class AbstractJob {
 		return static::job_type();
 	}
 
+	/** Seconds since the job last changed (updated_at, site time as JobsRepository writes it). */
+	public function seconds_idle(): int {
+		$updated = (string) ( $this->row['updated_at'] ?? '' );
+
+		if ( '' === $updated ) {
+			return 0;
+		}
+
+		// In UTC: site time jumps an hour twice a year.
+		$utc = strtotime( get_gmt_from_date( $updated ) . ' UTC' );
+
+		return false === $utc ? 0 : max( 0, time() - $utc );
+	}
+
+	/** When the job last changed (site time, as JobsRepository writes it). */
+	public function updated_at(): string {
+		return (string) ( $this->row['updated_at'] ?? '' );
+	}
+
 	/** Completed, failed or cancelled: no step runs any more. */
 	public function is_finished(): bool {
 		return in_array( $this->status(), array( self::STATUS_COMPLETED, self::STATUS_FAILED, self::STATUS_CANCELLED ), true );
@@ -251,7 +270,7 @@ abstract class AbstractJob {
 	}
 
 	/** Whether files in $dir can be locked (checked once per request, on a new file). */
-	private static function locks_work( string $dir ): bool {
+	public static function locks_work( string $dir ): bool {
 		static $works = array();
 
 		if ( ! isset( $works[ $dir ] ) ) {

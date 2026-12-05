@@ -131,7 +131,7 @@ class BackupManager {
 
 			unset( $payload['remote_state'] );
 			$payload['destination'] = 'local'; // Nor an add-on's cloud upload (finish()).
-			Logger::warning( 'backup_cancelled_late: job #' . $job->id() . ' was cancelled at phase "' . $phase . '", after backup #' . (int) $payload['backup_id'] . ' was made. The backup was kept; the rest (its check or off-site copy) was skipped.', array(), $job->id() );
+			Logger::warning( 'backup_cancelled_late: The backup was cancelled while ' . self::log_step( (string) $phase ) . ', after ' . BackupsRepository::describe( (int) $payload['backup_id'], false ) . ' was made. The backup was kept; the rest (its check or off-site copy) was skipped.', array(), $job->id() );
 			$this->finish( $job, $payload );
 			return;
 		}
@@ -155,7 +155,7 @@ class BackupManager {
 			}
 
 			$job->cancel();
-			Logger::warning( 'backup_cancelled: job #' . $job->id() . ' cancelled at phase "' . $phase . '"; temporary files cleaned up.', array(), $job->id() );
+			Logger::warning( 'backup_cancelled: The backup was cancelled while ' . self::log_step( (string) $phase ) . '; its temporary files were removed.', array(), $job->id() );
 			return;
 		}
 
@@ -219,7 +219,7 @@ class BackupManager {
 		} catch ( \Throwable $e ) {
 			$message = Errors::text( $e );
 
-			Logger::failed( 'backup_failed: ' . ( $payload['backup_type'] ?? 'full' ) . ' backup job #' . $job->id() . ' failed during ' . $phase . ': ' . $message, array(), $job->id() );
+			Logger::failed( 'backup_failed: ' . self::log_type( (string) ( $payload['backup_type'] ?? 'full' ) ) . ' backup failed while ' . self::log_step( (string) $phase ) . ': ' . $message, array(), $job->id() );
 			$job->mark_failed( $message );
 		}
 	}
@@ -278,7 +278,7 @@ class BackupManager {
 		);
 
 		$job->mark_failed( $message );
-		Logger::failed( 'backup_stale_job_failed: job #' . $job->id() . ' had no heartbeat for over ' . self::STALE_JOB_MINUTES . ' minutes (phase: ' . $phase . ', step: ' . $step . '); marked failed and cleaned up.', array(), $job->id() );
+		Logger::failed( 'backup_stale_job_failed: The backup stopped while ' . self::log_step( (string) $phase ) . ': no step ran for over ' . self::STALE_JOB_MINUTES . ' minutes (' . $step . '). It was marked failed and its temporary files were removed.', array(), $job->id() );
 
 		// Clean up whatever the dead job left behind.
 		FileSystem::delete_directory( FileSystem::job_tmp_dir( $job->id() ) );
@@ -442,6 +442,11 @@ class BackupManager {
 		$payload['total_size'] = (int) $cursor['total_size'];
 		$payload['phase']      = $payload['needs_db'] ? 'export_db' : 'archive';
 
+		// Files the server doesn't let this site read: named in the log below and, when the backup is done, on the
+		// screen that made it (ArchiveWriter adds those it couldn't open while packing).
+		$payload['unreadable_files'] = (int) ( $cursor['unreadable'] ?? 0 );
+		$payload['unreadable_names'] = array_slice( (array) ( $cursor['unreadable_names'] ?? array() ), 0, 10 );
+
 		$job->set_payload( $payload );
 		$job->update_progress(
 			$payload['needs_db'] ? 35 : 82,
@@ -453,6 +458,21 @@ class BackupManager {
 		if ( $cursor['excluded_count'] > 0 ) {
 			Logger::info(
 				'backup_exclusion_applied: skipped ' . $cursor['excluded_count'] . ' files (' . size_format( (int) $cursor['excluded_size'] ) . ') — other plugins\' backup archives, cache folders, and custom exclusions (see Settings → Backup).',
+				array(),
+				$job->id()
+			);
+		}
+
+		// Files the server doesn't let this site read (since 1.3.2 named here, not left out without a word).
+		$unreadable = (int) ( $cursor['unreadable'] ?? 0 );
+
+		if ( $unreadable > 0 ) {
+			$names = (array) ( $cursor['unreadable_names'] ?? array() );
+
+			Logger::warning(
+				'backup_files_unreadable: ' . $unreadable . ( 1 === $unreadable ? ' file could' : ' files could' ) . ' not be read and ' . ( 1 === $unreadable ? 'is' : 'are' ) . ' not in this backup: '
+					. implode( ', ', $names ) . ( $unreadable > count( $names ) ? ' and ' . ( $unreadable - count( $names ) ) . ' more' : '' )
+					. '. The server doesn\'t let this site open ' . ( 1 === $unreadable ? 'it' : 'them' ) . '; if you need ' . ( 1 === $unreadable ? 'it' : 'them' ) . ' in your backups, ask your host to make ' . ( 1 === $unreadable ? 'it' : 'them' ) . ' readable.',
 				array(),
 				$job->id()
 			);
@@ -726,7 +746,7 @@ class BackupManager {
 
 		if ( '' === $encryption_password ) {
 			$this->discard_unrecorded_archive( $archive, $tmp, $job );
-			$job->mark_failed( __( 'Encryption is enabled for this backup but no password was provided.', 'wrensafe' ) );
+			$job->mark_failed( __( 'Encryption is on for this backup, but its password didn’t reach this step (the page that started it may have been closed or reloaded). Start the backup again.', 'wrensafe' ) );
 			return;
 		}
 
@@ -786,7 +806,7 @@ class BackupManager {
 		}
 
 		FileSystem::delete_directory( $this->tmp_dir_for_job( $job->id() ) );
-		Logger::failed( 'backup_encryption_failed: job #' . $job->id() . ' — the unencrypted archive was deleted because encryption could not be completed.', array(), $job->id() );
+		Logger::failed( 'backup_encryption_failed: The backup couldn’t be encrypted, so the unencrypted archive was deleted.', array(), $job->id() );
 	}
 
 	/**
@@ -828,7 +848,7 @@ class BackupManager {
 		$state = \WPBP\Backup\VerifyManager::step( (string) ( $payload['verify_job_id'] ?? '' ) );
 
 		if ( null === $state ) {
-			Logger::warning( 'backup_verify_skipped: the check of backup #' . (int) $payload['backup_id'] . ' couldn’t continue; run Verify in the Backup Browser.', array(), $job->id() );
+			Logger::warning( 'backup_verify_skipped: the check of ' . BackupsRepository::describe( (int) $payload['backup_id'], false ) . ' couldn’t continue; run Verify in the Backup Browser.', array(), $job->id() );
 			$this->after_checks( $job, $payload );
 			return;
 		}
@@ -840,16 +860,18 @@ class BackupManager {
 
 		if ( 'failed' === ( $state['result'] ?? '' ) ) {
 			/* translators: %s: what the check found */
-			$job->mark_failed( sprintf( __( 'The backup was made, but it failed its check: %s', 'wrensafe' ), (string) ( $state['message'] ?? '' ) ) );
+			$job->mark_failed( sprintf( __( 'The backup was made, but it failed its check: make it again. What the check found: %s', 'wrensafe' ), (string) ( $state['message'] ?? '' ) ) );
 			return;
 		}
 
 		$payload['verified'] = (string) ( $state['result'] ?? 'passed' );
 
-		if ( 'warning' === $payload['verified'] ) {
-			Logger::warning( 'backup_verified_with_warnings: backup #' . (int) $payload['backup_id'] . ' was checked after it was made, with warnings: ' . implode( ' ', (array) ( $state['warnings'] ?? array() ) ), array(), $job->id() );
-		} else {
-			Logger::info( 'backup_verified: backup #' . (int) $payload['backup_id'] . ' passed its check after it was made.', array(), $job->id() );
+		// Encrypted, checked without its password: nothing is wrong, and the check logs it once, as information. The
+		// result keeps "warning" (its contents weren't read).
+		if ( 'warning' === $payload['verified'] && ! \WPBP\Backup\VerifyManager::only_encrypted( $state ) ) {
+			Logger::warning( 'backup_verified_with_warnings: ' . BackupsRepository::describe( (int) $payload['backup_id'], false ) . ' was checked after it was made, with warnings: ' . implode( ' ', (array) ( $state['warnings'] ?? array() ) ), array(), $job->id() );
+		} elseif ( 'warning' !== $payload['verified'] ) {
+			Logger::info( 'backup_verified: ' . BackupsRepository::describe( (int) $payload['backup_id'], false ) . ' passed its check after it was made.', array(), $job->id() );
 		}
 		$this->after_checks( $job, $payload );
 	}
@@ -937,9 +959,11 @@ class BackupManager {
 				}
 			}
 
+			$result = array_merge( $result, self::unreadable_result( $payload ) );
+
 			$job->set_payload( $payload );
 			$job->mark_completed( $result );
-			Logger::success( 'backup_completed: ' . ( $payload['backup_type'] ?? 'full' ) . ' backup job #' . $job->id() . ' completed, archive #' . (int) $payload['backup_id'] . '.', array(), $job->id() );
+			Logger::success( 'backup_completed: ' . self::log_type( (string) ( $payload['backup_type'] ?? 'full' ) ) . ' backup made: ' . BackupsRepository::describe( (int) $payload['backup_id'] ) . '.', array(), $job->id() );
 			return;
 		}
 
@@ -991,7 +1015,7 @@ class BackupManager {
 		$status = null === $result ? null : ( empty( $result['success'] ) ? 'failed' : 'completed' );
 
 		if ( 'failed' === $status ) {
-			Logger::error( 'Remote upload failed for backup #' . $backup['id'] . ': ' . ( $result['message'] ?? '' ), array(), $job->id() );
+			Logger::error( 'Remote upload failed for ' . $backup['file_name'] . ': ' . ( $result['message'] ?? '' ), array(), $job->id() );
 		} elseif ( 'completed' === $status ) {
 			BackupsRepository::update( (int) $backup['id'], array( 'destination' => 'cloud:' . $payload['destination'] ) );
 			Logger::info( 'Backup job #' . $job->id() . ' uploaded to remote storage.', array(), $job->id() );
@@ -1006,7 +1030,62 @@ class BackupManager {
 			$completed['cloud_upload'] = $status;
 		}
 
-		$job->mark_completed( $completed );
+		$job->mark_completed( array_merge( $completed, self::unreadable_result( $payload ) ) );
+	}
+
+	/**
+	 * For the finished job's result: how many files the server didn't let this site read (left out of the
+	 * backup) and the first three, so the screen that made the backup can say so (since 1.3.2). Empty when none.
+	 *
+	 * @return array<string,mixed>
+	 */
+	private static function unreadable_result( array $payload ): array {
+		$count = (int) ( $payload['unreadable_files'] ?? 0 );
+
+		if ( $count <= 0 ) {
+			return array();
+		}
+
+		return array(
+			'unreadable_files' => $count,
+			'unreadable_names' => array_values( array_slice( array_map( 'strval', (array) ( $payload['unreadable_names'] ?? array() ) ), 0, 3 ) ),
+		);
+	}
+
+	/** A backup step (its phase) as Activity Logs says it: "while exporting the database". */
+	public static function log_step( string $phase ): string {
+		$words = array(
+			'init'          => 'getting ready',
+			'scan_files'    => 'scanning files',
+			'export_db'     => 'exporting the database',
+			'archive'       => 'building the archive',
+			'archive_db'    => 'building the archive',
+			'archive_files' => 'building the archive',
+			'archive_meta'  => 'building the archive',
+			'encrypt'       => 'encrypting',
+			'checksum'      => 'calculating the checksum',
+			'record'        => 'saving the backup record',
+			'verify_backup' => 'checking the backup',
+			'remote_copy'   => 'copying it off-site',
+			'upload_cloud'  => 'copying it off-site',
+		);
+
+		return $words[ $phase ] ?? $phase;
+	}
+
+	/** A backup type as Activity Logs names it (written in English, like every log line). */
+	public static function log_type( string $type ): string {
+		$names = array(
+			'full'     => 'Full website',
+			'database' => 'Database',
+			'files'    => 'Files',
+			'uploads'  => 'Media',
+			'media'    => 'Media',
+			'themes'   => 'Themes',
+			'plugins'  => 'Plugins',
+		);
+
+		return $names[ $type ] ?? ucfirst( $type );
 	}
 }
 

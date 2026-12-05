@@ -90,13 +90,13 @@ class RollbackPage extends AbstractPage {
 			<td class="wpbp-col-select">
 				<input type="checkbox" class="wpbp-select-rollback" value="<?php echo esc_attr( $point['id'] ); ?>" aria-label="<?php esc_attr_e( 'Select this rollback point', 'wrensafe' ); ?>" />
 			</td>
-			<td data-colname="<?php esc_attr_e( 'Created', 'wrensafe' ); ?>"><?php echo esc_html( mysql2date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), $point['created_at'] ) ); ?></td>
+			<td data-colname="<?php esc_attr_e( 'Created', 'wrensafe' ); ?>"><?php echo wp_kses( \WPBP\Utils\Time::local_time_markup( (string) $point['created_at'] ), \WPBP\Admin\Kses::allowed() ); ?></td>
 			<td data-colname="<?php esc_attr_e( 'Reason', 'wrensafe' ); ?>"><?php echo esc_html( $this->reason_label( $point['reason'] ) ); ?></td>
 			<td data-colname="<?php esc_attr_e( 'Backup', 'wrensafe' ); ?>">
 				<?php if ( $backup ) : ?>
 					<?php echo esc_html( $backup['file_name'] ); ?> &middot; <?php echo esc_html( size_format( (int) $backup['size'] ) ); ?>
 				<?php else : ?>
-					<em><?php esc_html_e( 'Backup unavailable', 'wrensafe' ); ?></em>
+					<em><?php esc_html_e( 'Its backup was deleted, so it can’t roll back. Delete this point.', 'wrensafe' ); ?></em>
 				<?php endif; ?>
 			</td>
 			<td class="wpbp-backup-actions">

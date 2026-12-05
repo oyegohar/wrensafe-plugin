@@ -60,6 +60,12 @@ class RestoreManager {
 	 */
 	const RESTORE_LOCK_TRANSIENT = 'wpbp_restore_lock';
 
+	/** See lockless() and resume_idle(). */
+	const RESUME_IDLE = 30;
+
+	/** See resume_idle(). */
+	const RESUME_IDLE_LOCKED = 12;
+
 	/** The row a restore holds while it checks for another restore and takes the lock (see claim_start()). */
 	const START_CLAIM = 'wpbp_restore_starting';
 
@@ -298,12 +304,15 @@ class RestoreManager {
 	 * would stall right after the swap, before URL replacement and cleanup.
 	 * The jobs table is never part of a restore, so this key keeps the browser
 	 * that started the job able to finish it. Returns '' if one was already
-	 * issued (it is never re-issued or re-sent).
+	 * issued and $replace is false (a key is never re-sent). With $replace, a
+	 * new key replaces it: for a page that continues the restore without one
+	 * (its page was closed or reloaded; 1.3.2), which has to finish the
+	 * restore after the swap too. The page before it can't send steps then.
 	 */
-	public static function issue_resume_key( RestoreJob $job ): string {
+	public static function issue_resume_key( RestoreJob $job, bool $replace = false ): string {
 		$payload = $job->payload();
 
-		if ( ! empty( $payload['resume_key_hash'] ) ) {
+		if ( ! empty( $payload['resume_key_hash'] ) && ! $replace ) {
 			return '';
 		}
 
@@ -342,9 +351,100 @@ class RestoreManager {
 		return (int) get_transient( self::RESTORE_LOCK_TRANSIENT );
 	}
 
+	/**
+	 * The restore this site is in the middle of: the browser runs its steps, so it stops when its page is left or
+	 * reloaded, and the restore screen carries it on (since 1.3.2). Only while its lock holds: from the end of the
+	 * checks (before them nothing has changed, and the restore is simply started again) until an hour after its last
+	 * lock, the time its maintenance page lasts too. Null when there is none.
+	 *
+	 * @param int $idle Seconds without a step before it counts as stopped; 0: also one a page is running now.
+	 * @return array{id:int,mode:string,progress:int,current_step:string}|null
+	 */
+	public static function unfinished( int $idle = 0 ): ?array {
+		if ( ! self::is_locked() ) {
+			return null;
+		}
+
+		$job = RestoreJob::get( self::locked_job_id() );
+
+		// A Safe Updates restore (an add-on putting WordPress back after a failed update) runs on WP-Cron, not from a page.
+		if ( null === $job || RestoreJob::STATUS_RUNNING !== $job->status() || 'safe_update' === ( $job->payload()['source'] ?? '' ) || ( $idle > 0 && $job->seconds_idle() < $idle ) ) {
+			return null;
+		}
+
+		return array(
+			'id'           => $job->id(),
+			'mode'         => (string) ( $job->payload()['restore_mode'] ?? 'full' ),
+			'progress'     => $job->progress(),
+			'current_step' => $job->current_step(),
+			'wait'         => max( 0, self::resume_idle() - $job->seconds_idle() ),
+			'lockless'     => self::lockless(),
+		);
+	}
+
+	/** A restore step (its phase) as Activity Logs says it: "restoring the database". */
+	public static function log_step( string $phase ): string {
+		$words = array(
+			'init'           => 'getting ready',
+			'decrypt'        => 'decrypting the backup',
+			'verify'         => 'checking the backup',
+			'rollback_point' => 'making the rollback point',
+			'maintenance_on' => 'turning on the maintenance page',
+			'restore_db'     => 'restoring the database',
+			'swap_db'        => 'putting the restored database in place',
+			'restore_files'  => 'restoring files',
+			'search_replace' => 'changing addresses',
+			'finalize'       => 'finishing',
+			'health_check'   => 'checking that the site loads',
+		);
+
+		return $words[ $phase ] ?? $phase;
+	}
+
+	/**
+	 * A server where a step can't be locked: Windows (AbstractJob::lock_step()). Elsewhere a second request for a
+	 * restore waits for the step that is running. Here, the page that continues a restore sends nothing until the job
+	 * has had no step for RESUME_IDLE seconds (admin.js resumeRestore(), with the idle time wpbp_restore_poll gives):
+	 * the step the closed page sent, or one another window is sending, has ended by then (step_deadline(): 10 s at
+	 * most). Then it takes the job over in one write (JobsRepository::touch_if_unchanged()): of two pages asking at
+	 * once, one gets it and the other waits. The same step must never run twice at once.
+	 */
+	public static function lockless(): bool {
+		$lockless = '\\' === DIRECTORY_SEPARATOR || ! \WPBP\Core\AbstractJob::locks_work( FileSystem::storage_dir() . 'tmp/' );
+
+		/**
+		 * Filters whether a restore's steps can run without the step lock on this server (a network file system
+		 * whose locks can't be trusted): then a page that continues a restore waits until nobody runs it, and takes
+		 * it over in one write (wpbp_restore_poll with claim).
+		 *
+		 * @param bool $lockless True on Windows and where a lock file can't be locked.
+		 */
+		return (bool) apply_filters( 'wpbp_restore_lockless', $lockless );
+	}
+
+	/**
+	 * How long a restore must have had no step before a page that continues it takes it over: past the step that was
+	 * running (step_deadline(): 10 s at most), so a page doesn't take over a restore another window is running. Longer
+	 * where steps can't be locked (lockless()).
+	 */
+	public static function resume_idle(): int {
+		return self::lockless() ? self::RESUME_IDLE : self::RESUME_IDLE_LOCKED;
+	}
+
 	private function acquire_restore_lock( int $job_id ): void {
 		set_transient( self::RESTORE_LOCK_TRANSIENT, $job_id, HOUR_IN_SECONDS );
 		self::release_start( $job_id ); // The lock holds it from here.
+	}
+
+	/**
+	 * Another hour for the lock, with every step (run_step()), as the maintenance window gets with each file and database step: a restore that
+	 * runs longer than an hour keeps it, so no second restore can start beside it and a page that was closed can
+	 * still be continued (unfinished()). Only while this job holds it: never taken from another restore.
+	 */
+	private function renew_restore_lock( int $job_id ): void {
+		if ( self::locked_job_id() === $job_id ) {
+			set_transient( self::RESTORE_LOCK_TRANSIENT, $job_id, HOUR_IN_SECONDS );
+		}
 	}
 
 	/**
@@ -484,31 +584,40 @@ class RestoreManager {
 	}
 
 	/**
-	 * $encryption_password is never persisted — it only exists in memory
-	 * for this single request, used solely to decrypt an encrypted archive
-	 * during the init step. Once decrypted, the plain copy in the job's
-	 * tmp dir is used for every later step, so the password is never
-	 * needed (or stored) again.
+	 * One step of the restore. With $resume_key (a page's step request), the job's resume key is issued here, under the
+	 * step lock and after the job is read again (issue_resume_key(); true replaces it: a page continuing the restore
+	 * without one), so a step running in another request can't write over it. Returns the new key, or ''.
+	 *
+	 * $encryption_password is never persisted: it exists in memory for this one request, only to decrypt an encrypted
+	 * archive during the init step. Every later step uses the decrypted copy in the job's tmp folder, so the password
+	 * is never needed (or stored) again.
 	 */
-	public function process_step( RestoreJob $job, string $encryption_password = '' ): void {
+	public function process_step( RestoreJob $job, string $encryption_password = '', ?bool $resume_key = null ): string {
 		// One step at a time (AbstractJob::lock_step()): a request the browser sent again after a
-		// proxy timeout answers "busy" instead of running a step that is still running.
+		// proxy timeout answers "busy" instead of running a step that is still running (and gets no key: it asks again).
 		if ( ! $job->lock_step() ) {
-			return;
+			return '';
 		}
+
+		$key = '';
 
 		try {
 			if ( ! $job->is_finished() ) {
+				$key = null === $resume_key ? '' : self::issue_resume_key( $job, $resume_key );
 				$this->run_step( $job, $encryption_password );
 			}
 		} finally {
 			$job->unlock_step();
 		}
+
+		return $key;
 	}
 
 	private function run_step( RestoreJob $job, string $encryption_password ): void {
 		$payload = $job->payload();
 		$phase   = $payload['phase'] ?? 'init';
+
+		$this->renew_restore_lock( $job->id() ); // Every step after the checks keeps the lock (rollback point to health check).
 
 		// Extra head-room where the host allows it; every phase still stops
 		// at its own deadline, so hosts that ignore this stay safe.
@@ -529,7 +638,7 @@ class RestoreManager {
 			$this->release_restore_lock( $job->id() );
 			$this->clear_cancel();
 			self::drop_decrypted_copy( $job->id() );
-			Logger::warning( 'Restore job #' . $job->id() . ' cancelled by user at a safe checkpoint; no changes were applied.', array(), $job->id() );
+			Logger::warning( 'restore_cancelled: The restore was cancelled at a safe point; nothing on this site changed.', array(), $job->id() );
 			$job->cancel();
 			return;
 		}
@@ -585,7 +694,7 @@ class RestoreManager {
 			}
 		} catch ( \Throwable $e ) {
 			Logger::failed(
-				sprintf( 'restore_failed: restore job #%d failed: %s (in %s:%d)', $job->id(), Errors::text( $e ), $e->getFile(), $e->getLine() ),
+				sprintf( 'restore_failed: Restore failed: %s (in %s:%d)', Errors::text( $e ), basename( $e->getFile() ), $e->getLine() ),
 				array(),
 				$job->id()
 			);
@@ -680,7 +789,7 @@ class RestoreManager {
 			Logger::error( 'upload_restore_failed: ' . $message, array(), $job->id() );
 		}
 
-		Logger::failed( 'restore_failed: restore job #' . $job->id() . ' failed: ' . $message, array(), $job->id() );
+		Logger::failed( 'restore_failed: Restore failed: ' . $message, array(), $job->id() );
 		$job->mark_failed( $message );
 	}
 
@@ -714,7 +823,7 @@ class RestoreManager {
 		$archive_path = $this->resolve_archive_path( $payload );
 
 		if ( null === $archive_path ) {
-			$this->fail_preflight( $job, __( 'Backup archive could not be located.', 'wrensafe' ) );
+			$this->fail_preflight( $job, __( 'The backup file could not be found: it may have been moved or deleted. Check the Backup Browser and choose the backup again.', 'wrensafe' ) );
 			return;
 		}
 
@@ -1060,7 +1169,7 @@ class RestoreManager {
 				return;
 			}
 
-			Logger::warning( 'Restore job #' . $job->id() . ': the Safe Updates run #' . $updates->id() . ' still going was stopped first.', array(), $job->id() );
+			Logger::warning( 'restore_stopped_updates: Safe Updates were still running, so they were stopped before the restore (run #' . $updates->id() . ').', array(), $job->id() );
 		}
 
 		// Capture the DESTINATION site's URLs/paths NOW, before any database
@@ -1162,7 +1271,7 @@ class RestoreManager {
 		$backup_job = BackupJob::get( (int) $payload['rollback_backup_job_id'] );
 
 		if ( null === $backup_job ) {
-			$this->fail( $job, __( 'Could not create a rollback point.', 'wrensafe' ) );
+			$this->fail( $job, __( 'The rollback point could not be made, so the restore was stopped. Nothing on this site changed. Activity Logs has the reason.', 'wrensafe' ) );
 			return;
 		}
 
@@ -1173,7 +1282,14 @@ class RestoreManager {
 		}
 
 		if ( BackupJob::STATUS_COMPLETED !== $backup_job->status() ) {
-			$this->fail( $job, __( 'The pre-restore safety backup failed, so the restore was stopped to protect your data.', 'wrensafe' ) );
+			$why = $backup_job->error_message();
+			$this->fail(
+				$job,
+				'' !== $why
+					/* translators: %s: why the safety backup failed */
+					? sprintf( __( 'The safety backup made before the restore failed, so the restore was stopped. Nothing on this site changed. The reason: %s', 'wrensafe' ), $why )
+					: __( 'The safety backup made before the restore failed, so the restore was stopped. Nothing on this site changed. Activity Logs has the reason.', 'wrensafe' )
+			);
 			return;
 		}
 
@@ -1229,7 +1345,7 @@ class RestoreManager {
 	}
 
 	private function step_restore_db( RestoreJob $job, array $payload ): void {
-		$this->enable_maintenance_mode(); // Refresh the maintenance window.
+		$this->enable_maintenance_mode(); // Refresh the maintenance window (the lock: run_step()).
 
 		$tmp_dir = $this->tmp_dir_for_job( $job->id() );
 
@@ -1726,7 +1842,7 @@ class RestoreManager {
 	}
 
 	private function step_restore_files( RestoreJob $job, array $payload ): void {
-		$this->enable_maintenance_mode(); // Refresh the maintenance window.
+		$this->enable_maintenance_mode(); // Refresh the maintenance window (the lock: run_step()).
 
 		$chain_paths  = $payload['chain_paths'] ?? array();
 		$chain_index  = $payload['chain_index'] ?? 0;
@@ -1869,7 +1985,7 @@ class RestoreManager {
 				if ( count( $payload['restore_failed_files'] ) < 200 ) {
 					$payload['restore_failed_files'][] = $entry_name;
 				}
-				Logger::warning( 'restore_file_extract_failed: could not restore ' . $entry_name . '.', array(), $job->id() );
+				Logger::warning( 'restore_file_extract_failed: ' . Paths::display( (string) ( $restorer->entry_path( $entry_name ) ?? $entry_name ) ) . ' couldn’t be restored.', array(), $job->id() ); // Its place in the site, not in the archive.
 			}
 			++$index;
 			++$batch;
@@ -2486,7 +2602,16 @@ class RestoreManager {
 			Logger::info( 'upload_restore_cleanup: the imported archive was removed after a successful restore.', array(), $job->id() );
 		}
 
-		Logger::success( 'restore_completed: restore job #' . $job->id() . ' completed.', array(), $job->id() );
+		$from = ! empty( $payload['backup_id'] ) ? BackupsRepository::describe( (int) $payload['backup_id'] ) : basename( $uploaded );
+		$what = array(
+			'full'     => 'Site',
+			'database' => 'Database',
+			'files'    => 'Files',
+			'uploads'  => 'Media',
+			'themes'   => 'Themes',
+			'plugins'  => 'Plugins',
+		);
+		Logger::success( 'restore_completed: ' . ( $what[ (string) ( $payload['restore_mode'] ?? 'full' ) ] ?? 'Site' ) . ' restored' . ( '' !== $from ? ' from ' . $from : '' ) . '.', array(), $job->id() );
 
 		$this->release_restore_lock( $job->id() );
 	}

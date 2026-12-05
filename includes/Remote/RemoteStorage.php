@@ -580,11 +580,11 @@ final class RemoteStorage {
 		BackupsRepository::update( $backup_id, array( 'destination' => ( $ok ? 'remote:' : 'remote-failed:' ) . $type ) );
 
 		if ( $ok ) {
-			Logger::success( sprintf( 'remote_copy_completed: backup #%d copied to %s.', $backup_id, self::types()[ $type ] ?? $type ) );
+			Logger::success( sprintf( 'remote_copy_completed: %s copied to %s.', BackupsRepository::describe( (int) $backup_id ), self::types()[ $type ] ?? $type ) );
 			return;
 		}
 
-		Logger::error( sprintf( 'remote_copy_failed: backup #%d wasn’t copied to %s: %s The backup itself is fine and stays on this server.', $backup_id, self::types()[ $type ] ?? $type, $message ) );
+		Logger::error( sprintf( 'remote_copy_failed: %s wasn’t copied to %s: %s The backup itself is fine and stays on this server.', BackupsRepository::describe( (int) $backup_id, false ), self::types()[ $type ] ?? $type, $message ) );
 		Notifier::remote_copy_failed( $backup_id, $message );
 	}
 

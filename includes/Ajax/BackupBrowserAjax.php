@@ -51,7 +51,7 @@ class BackupBrowserAjax {
 		// The path comes from the database: only a file inside a backup
 		// folder is ever deleted (the same check as the bulk delete).
 		if ( ! empty( $backup['file_path'] ) && ! FileSystem::is_backup_file_path( (string) $backup['file_path'] ) ) {
-			Logger::error( 'Blocked delete of backup #' . $backup['id'] . ': file path resolves outside the backups directory.' );
+			Logger::error( 'Blocked delete of ' . $backup['file_name'] . ': its file path is outside the backups folder.' );
 			wp_send_json_error( array( 'message' => __( 'This backup’s file is outside the backup folder, so it wasn’t deleted.', 'wrensafe' ) ), 400 );
 		}
 
@@ -103,7 +103,7 @@ class BackupBrowserAjax {
 			}
 
 			if ( ! empty( $backup['file_path'] ) && ! FileSystem::is_backup_file_path( (string) $backup['file_path'] ) ) {
-				Logger::error( 'Blocked bulk delete of backup #' . $backup['id'] . ': file path resolves outside the backups directory.' );
+				Logger::error( 'Blocked delete of ' . $backup['file_name'] . ' (several selected): its file path is outside the backups folder.' );
 				++$failed;
 				continue;
 			}
@@ -160,13 +160,13 @@ class BackupBrowserAjax {
 		$backup = self::get_backup_or_die( isset( $_POST['backup_id'] ) ? absint( $_POST['backup_id'] ) : 0 );
 
 		if ( ! FileSystem::is_backup_file_path( (string) $backup['file_path'] ) ) {
-			Logger::error( 'Blocked verify of backup #' . $backup['id'] . ': file path resolves outside the backups directory.' );
+			Logger::error( 'Blocked verify of ' . $backup['file_name'] . ': its file path is outside the backups folder.' );
 			wp_send_json_error( array( 'message' => __( 'Backup file not found.', 'wrensafe' ) ), 404 );
 		}
 
 		if ( ! file_exists( $backup['file_path'] ) ) {
 			BackupsRepository::update( (int) $backup['id'], array( 'status' => 'corrupted' ) );
-			Logger::warning( 'Verify of backup #' . $backup['id'] . ' (' . $backup['file_name'] . ') failed: file is missing from disk.' );
+			Logger::warning( 'Verify of ' . $backup['file_name'] . ' failed: the file is missing from the server.' );
 			wp_send_json_success(
 				array(
 					'valid'   => false,

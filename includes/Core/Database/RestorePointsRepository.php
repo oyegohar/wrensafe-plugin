@@ -59,4 +59,13 @@ class RestorePointsRepository {
 			ARRAY_A
 		);
 	}
+
+	/** Rollback points whose backup is still there: the ones that can roll back. */
+	public static function count_usable(): int {
+		global $wpdb;
+
+		return (int) $wpdb->get_var(
+			$wpdb->prepare( 'SELECT COUNT(*) FROM %i AS p INNER JOIN %i AS b ON b.id = p.backup_id', self::table(), $wpdb->prefix . 'wpbp_backups' )
+		);
+	}
 }

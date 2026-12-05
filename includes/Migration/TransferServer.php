@@ -1038,7 +1038,7 @@ class TransferServer {
 
 		MigrationKey::forget( (int) $key['id'] );
 
-		Logger::success( 'direct_migration_received: backup #' . $backup_id . ' received' . ( '' !== $source_url ? ' from ' . $source_url : '' ) . ' (' . size_format( (int) filesize( $final_path ) ) . ( $encrypted ? ', encrypted' : '' ) . '). It is ready to restore under Import / Restore → Local backup.' );
+		Logger::success( 'direct_migration_received: ' . basename( $final_path ) . ' received' . ( '' !== $source_url ? ' from ' . $source_url : '' ) . ' (' . size_format( (int) filesize( $final_path ) ) . ( $encrypted ? ', encrypted' : '' ) . '). It is ready to restore under Import / Restore → Local backup.' );
 
 		/**
 		 * Fires when a backup sent by Direct Migration has arrived and been saved.

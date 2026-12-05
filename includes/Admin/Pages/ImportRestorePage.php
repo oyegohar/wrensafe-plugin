@@ -14,6 +14,7 @@ namespace WPBP\Admin\Pages;
 
 use WPBP\Admin\Icons;
 use WPBP\Core\Database\BackupsRepository;
+use WPBP\Restore\RestoreManager;
 use WPBP\Security\CapabilityManager;
 use WPBP\Utils\Paths;
 use WPBP\WooCommerce\WooSafeMode;
@@ -79,7 +80,11 @@ class ImportRestorePage extends AbstractPage {
 		$local_backup  = $backup_id ? BackupsRepository::find( $backup_id ) : null;
 		$active_source = $local_backup ? 'local' : 'upload';
 		$folder_count  = CapabilityManager::current_user_can( CapabilityManager::CREATE_BACKUPS ) ? count( \WPBP\Backup\FolderBackups::find() ) : 0;
+		$unfinished    = RestoreManager::unfinished();
 		?>
+		<?php if ( null !== $unfinished ) : ?>
+			<div id="wpbp-unfinished-restore" data-restore="<?php echo esc_attr( (string) wp_json_encode( $unfinished ) ); ?>" hidden></div>
+		<?php endif; ?>
 		<ol class="wpbp-steps">
 			<li class="wpbp-step is-active"><?php esc_html_e( '1. Choose source', 'wrensafe' ); ?></li>
 			<li class="wpbp-step"><?php esc_html_e( '2. Upload or locate', 'wrensafe' ); ?></li>
@@ -119,11 +124,11 @@ class ImportRestorePage extends AbstractPage {
 		</div>
 
 		<div class="wpbp-card wpbp-import-source-panel" data-source="upload" id="wpbp-upload-card" <?php echo 'upload' === $active_source ? '' : 'hidden'; ?>>
-			<div class="wpbp-dropzone" id="wpbp-dropzone" role="button" tabindex="0" aria-label="<?php esc_attr_e( 'Upload a backup file', 'wrensafe' ); ?>">
-				<span class="dashicons dashicons-upload"></span>
-				<p>
+			<div class="wpbp-dropzone" id="wpbp-dropzone">
+				<span class="dashicons dashicons-upload" aria-hidden="true"></span>
+				<p id="wpbp-dropzone-hint">
 					<?php esc_html_e( 'Drag and drop a .wbp or .wpress file here, or', 'wrensafe' ); ?>
-					<button type="button" class="button-link wpbp-browse-trigger"><?php esc_html_e( 'click to browse', 'wrensafe' ); ?></button>.
+					<button type="button" class="button-link wpbp-browse-trigger" aria-describedby="wpbp-dropzone-hint"><?php esc_html_e( 'click to browse', 'wrensafe' ); ?></button>.
 				</p>
 				<p class="description"><?php esc_html_e( 'Have a backup from another plugin? Choose Other Backup Plugins above.', 'wrensafe' ); ?></p>
 				<input type="file" id="wpbp-upload-input" accept=".wbp,.wpress" />
@@ -269,6 +274,21 @@ class ImportRestorePage extends AbstractPage {
 				</div>
 			</div>
 
+			<?php // A backup from a newer WordPress (since 1.3.2): a full or files-only restore waits for the update. ?>
+			<div class="wpbp-update-first" id="wpbp-update-first" hidden>
+				<span class="wpbp-update-first-icon" aria-hidden="true"><?php Icons::render( 'refresh', 22 ); ?></span>
+				<div class="wpbp-update-first-body">
+					<h3 class="wpbp-update-first-title"><?php esc_html_e( 'Update WordPress first', 'wrensafe' ); ?></h3>
+					<p class="wpbp-update-first-text" id="wpbp-update-first-text"></p>
+					<?php if ( ! current_user_can( 'update_core' ) ) : ?>
+						<p class="wpbp-update-first-text"><?php esc_html_e( 'Ask an administrator to update WordPress.', 'wrensafe' ); ?></p>
+					<?php endif; ?>
+				</div>
+				<?php if ( current_user_can( 'update_core' ) ) : ?>
+					<a class="button button-primary wpbp-update-first-button" href="<?php echo esc_url( self_admin_url( 'update-core.php' ) ); ?>"><?php esc_html_e( 'Update WordPress', 'wrensafe' ); ?></a>
+				<?php endif; ?>
+			</div>
+
 			<ul class="wpbp-summary-notes" id="wpbp-summary-notes"></ul>
 
 			<h3 class="wpbp-section-title"><?php esc_html_e( 'What’s in this backup', 'wrensafe' ); ?></h3>
@@ -346,7 +366,7 @@ class ImportRestorePage extends AbstractPage {
 
 			<div class="wpbp-card wpbp-restore-progress" id="wpbp-restore-progress" hidden>
 				<div class="wpbp-progress-bar"><div class="wpbp-progress-bar-fill" style="width:0%"></div></div>
-				<p class="wpbp-progress-status"></p>
+				<p role="status" aria-live="polite" class="wpbp-progress-status"></p>
 			</div>
 		</div>
 		<?php
@@ -406,11 +426,11 @@ class ImportRestorePage extends AbstractPage {
 				<?php endforeach; ?>
 			</ul>
 
-			<div class="wpbp-dropzone wpbp-foreign-dropzone" id="wpbp-foreign-dropzone" role="button" tabindex="0" aria-label="<?php esc_attr_e( 'Upload backup files', 'wrensafe' ); ?>">
+			<div class="wpbp-dropzone wpbp-foreign-dropzone" id="wpbp-foreign-dropzone">
 				<span class="dashicons dashicons-upload" aria-hidden="true"></span>
-				<p>
+				<p id="wpbp-foreign-dropzone-hint">
 					<?php esc_html_e( 'Drag the backup files here, or', 'wrensafe' ); ?>
-					<button type="button" class="button-link wpbp-browse-trigger"><?php esc_html_e( 'click to browse', 'wrensafe' ); ?></button>.
+					<button type="button" class="button-link wpbp-browse-trigger" aria-describedby="wpbp-foreign-dropzone-hint"><?php esc_html_e( 'click to browse', 'wrensafe' ); ?></button>.
 				</p>
 				<p class="description"><?php esc_html_e( 'You can add several files. They upload one after another and pick up where they stopped if the connection drops.', 'wrensafe' ); ?></p>
 				<input type="file" id="wpbp-foreign-input" multiple accept=".<?php echo esc_attr( implode( ',.', \WPBP\Import\Foreign\ImportSet::EXTENSIONS ) ); ?>" />

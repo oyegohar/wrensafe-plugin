@@ -208,17 +208,20 @@ class ZipStreamWriter {
 			throw new \RuntimeException( esc_html__( 'The backup archive couldn’t be continued: a different file than the one in progress was added. Start the backup again.', 'wrensafe' ) );
 		}
 
-		$source = fopen( $source_path, 'rb' );
+		$source = @fopen( $source_path, 'rb' ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- A file the server refuses is reported by the exception below (and the backup's log), not as a PHP warning.
 
 		if ( false === $source ) {
-			throw new \RuntimeException(
+			$reason = UnreadableFileException::last_reason();
+
+			throw new UnreadableFileException(
 				esc_html(
 					sprintf(
 						/* translators: %s: file path inside the backup */
 						__( 'A file could not be read while building the backup: %s', 'wrensafe' ),
 						Errors::utf8( $entry_name )
 					)
-				)
+				),
+				esc_html( $reason )
 			);
 		}
 
@@ -749,7 +752,7 @@ class ZipStreamWriter {
 		fclose( $handle );
 
 		if ( strlen( $record ) !== $written ) {
-			throw new \RuntimeException( esc_html__( 'The backup archive index could not be written (the disk may be full).', 'wrensafe' ) );
+			throw new \RuntimeException( esc_html__( 'The backup archive index could not be written: the disk may be full. Free some disk space (old backups can be deleted in the Backup Browser) and try again.', 'wrensafe' ) );
 		}
 	}
 
@@ -794,7 +797,7 @@ class ZipStreamWriter {
 			$result = fwrite( $this->handle, 0 === $written ? $bytes : substr( $bytes, $written ) );
 
 			if ( false === $result || 0 === $result ) {
-				throw new \RuntimeException( esc_html__( 'Writing to the backup archive failed. The disk may be full.', 'wrensafe' ) );
+				throw new \RuntimeException( esc_html__( 'Writing to the backup archive failed: the disk may be full. Free some disk space (old backups can be deleted in the Backup Browser) and try again.', 'wrensafe' ) );
 			}
 
 			$written += $result;

@@ -29,6 +29,7 @@
 		initSettingsTools();
 		initMigrationAssistant();
 		initLocalTimes();
+		initLocalTimeline();
 		initOtherNotices();
 		initOnboarding();
 		initSettingsActions();
@@ -634,7 +635,7 @@
 
 			if ( ! ts ) { $( '#wpbp-ma-last-scanned' ).text( '' ); return; }
 
-			$( '#wpbp-ma-last-scanned' ).text( wpbpFormat( wpbpT( 'Last scanned: %s' ), new Date( ts * 1000 ).toLocaleString() ) );
+			$( '#wpbp-ma-last-scanned' ).text( wpbpFormat( wpbpT( 'Last scanned: %s' ), new Date( ts * 1000 ).toLocaleString( undefined, { dateStyle: 'medium', timeStyle: 'short' } ) ) );
 
 		}
 
@@ -753,6 +754,28 @@
 	}
 
 	/**
+	 * Jobs this page runs step by step (a backup, a restore, a transfer…) stop when the page is left or reloaded:
+	 * while one runs, the browser asks first. Browsers show their own wording.
+	 */
+	var wpbpRunningJobs = {};
+
+	function wpbpKeepPageOpen( key, running ) {
+		if ( running ) {
+			wpbpRunningJobs[ key ] = true;
+		} else {
+			delete wpbpRunningJobs[ key ];
+		}
+	}
+
+	$( window ).on( 'beforeunload.wpbprunning', function ( e ) {
+		if ( Object.keys( wpbpRunningJobs ).length ) {
+			e.preventDefault();
+			e.returnValue = wpbpT( 'Wrensafe is still working. If you leave this page, it stops.' );
+			return e.returnValue;
+		}
+	} );
+
+	/**
 	 * The reason a failed request gives (wp_send_json_error() with a 4xx/5xx
 	 * status still carries { data: { message } }), else the generic error.
 	 */
@@ -763,8 +786,27 @@
 
 	function wpbpXhrMessage( xhr ) {
 		var data = xhr && xhr.responseJSON && xhr.responseJSON.data;
+		var status = xhr ? parseInt( xhr.status, 10 ) || 0 : -1;
 
-		return ( data && data.message ) || wpbpAdmin.i18n.genericError;
+		if ( data && data.message ) {
+			return data.message;
+		}
+
+		// No reason from Wrensafe: say what kind of answer it was, and what to do.
+		if ( 0 === status ) {
+			return wpbpT( 'The connection to the server was lost. Check your internet connection and try again.' );
+		}
+		if ( 403 === status ) {
+			return wpbpT( 'The server refused the request (403). A security plugin or the host’s firewall may have blocked it: try again, and if it happens again, check its log.' );
+		}
+		if ( 413 === status ) {
+			return wpbpT( 'The request was too large for the server (413). Ask your host to raise the upload size limit.' );
+		}
+		if ( status >= 500 && status < 600 && 501 !== status ) {
+			return ( 500 === status ? wpbpT( 'The server hit an error (500). Try again; if it happens again, Activity Logs or the server’s error log has the reason.' ) : wpbpFormat( wpbpT( 'The server didn’t answer in time (%s). Try again in a moment.' ), status ) );
+		}
+
+		return wpbpAdmin.i18n.genericError;
 	}
 
 	function wpbpFormat( template ) {
@@ -775,6 +817,36 @@
 			var value = position ? args[ parseInt( position, 10 ) - 1 ] : args[ next++ ];
 			return undefined === value ? '' : String( value );
 		} );
+	}
+
+	/**
+	 * A finished backup that left out files the server doesn't let the site read (job.result.unreadable_files,
+	 * since 1.3.2): a warning callout naming them, or null when there were none.
+	 */
+	function wpbpBackupSkippedCallout( result ) {
+		var count = parseInt( result && result.unreadable_files, 10 ) || 0;
+
+		if ( count <= 0 ) {
+			return null;
+		}
+
+		var names = ( ( result && result.unreadable_names ) || [] ).slice( 0, 3 );
+		var list = names.join( ', ' ) + ( count > names.length ? ' ' + wpbpFormat( wpbpT( 'and %s more' ), wpbpNumber( count - names.length ) ) : '' );
+		var $callout = $( '<div class="wpbp-callout is-warning wpbp-backup-skipped" role="status"></div>' );
+		var $body = $( '<div class="wpbp-callout-body"></div>' );
+
+		$callout.append( '<span class="dashicons dashicons-warning" aria-hidden="true"></span>', $body );
+		$( '<p class="wpbp-callout-title"></p>' )
+			.text( 1 === count ? wpbpT( 'One file isn’t in this backup' ) : wpbpFormat( wpbpT( '%s files aren’t in this backup' ), wpbpNumber( count ) ) )
+			.appendTo( $body );
+		$( '<p></p>' )
+			.text( wpbpFormat( 1 === count
+				? wpbpT( 'The server doesn’t let this site open %s. Everything else is in the backup. If you need this file, ask your host to make it readable.' )
+				: wpbpT( 'The server doesn’t let this site open %s. Everything else is in the backup. If you need these files, ask your host to make them readable.' ), list ) )
+			.appendTo( $body );
+		$( '<p></p>' ).append( $( '<a></a>' ).attr( 'href', wpbpAdmin.logsUrl || '#' ).text( wpbpT( 'See the details in Activity Logs' ) ) ).appendTo( $body );
+
+		return $callout;
 	}
 
 	function wpbpNumber( value ) {
@@ -1202,6 +1274,11 @@
 			}
 		} );
 		$( document ).on( 'keydown.wpbpModal' + cid, function ( e ) {
+			// Only the window on top answers keys: Escape closes it alone, and Tab stays in it.
+			if ( $overlay[ 0 ] !== $( '.wpbp-modal-overlay' ).last()[ 0 ] ) {
+				return;
+			}
+
 			if ( dismissable && 27 === e.keyCode ) {
 				close();
 				return;
@@ -1210,6 +1287,12 @@
 			// Keep Tab / Shift+Tab inside the dialog.
 			if ( 9 === e.keyCode ) {
 				var $items = focusables();
+				// Focus dropped out of the window (the button it was on was removed or disabled): back in first.
+				if ( document.activeElement !== $modal[ 0 ] && ! $.contains( $modal[ 0 ], document.activeElement ) ) {
+					e.preventDefault();
+					( $items.length ? $items[ 0 ] : $modal[ 0 ] ).focus();
+					return;
+				}
 				if ( ! $items.length ) {
 					e.preventDefault();
 					$modal.trigger( 'focus' );
@@ -1244,7 +1327,23 @@
 			$footer: $footer,
 			close: close,
 			setDismissable: setDismissable,
-			isDismissable: function () { return dismissable; }
+			isDismissable: function () { return dismissable; },
+			// After a button with the keyboard focus was removed or disabled: focus $to (or the window itself), so
+			// the focus never ends up behind the window.
+			keepFocus: function ( $to ) {
+				var active = document.activeElement;
+
+				// On a control in the window that still works: it stays there.
+				if ( active !== $modal[ 0 ] && $.contains( $modal[ 0 ], active ) && ! $( active ).is( ':disabled' ) ) {
+					return;
+				}
+
+				if ( $to && $to.length ) {
+					$to.trigger( 'focus' );
+				} else if ( active !== $modal[ 0 ] ) {
+					$modal.trigger( 'focus' );
+				}
+			}
 		};
 	}
 
@@ -1271,6 +1370,18 @@
 		$scope.find( '.wpbp-progress-bar' ).each( function () {
 			var $bar = $( this );
 			$bar.attr( { role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': pct } );
+			// A name for screen readers: the window's title, or the status line beside the bar.
+			if ( ! $bar.attr( 'aria-label' ) && ! $bar.attr( 'aria-labelledby' ) ) {
+				var named = $bar.closest( '[role="dialog"]' ).attr( 'aria-labelledby' );
+				var $status = $bar.closest( '.wpbp-card, .wpbp-backup-progress' ).find( '.wpbp-progress-status' ).first();
+				if ( ! named && $status.length ) {
+					named = $status.attr( 'id' ) || 'wpbp-progress-name-' + Math.random().toString( 36 ).slice( 2, 10 );
+					$status.attr( 'id', named );
+				}
+				if ( named ) {
+					$bar.attr( 'aria-labelledby', named );
+				}
+			}
 			$bar.find( '.wpbp-progress-bar-fill' ).css( 'width', pct + '%' );
 
 			var $label = $bar.parent().find( '.wpbp-progress-percent' );
@@ -1378,7 +1489,7 @@
 		modal.$body.html(
 			'<p class="wpbp-modal-sub">' + wpbpTHtml( 'Verifying:' ) + ' <span class="wpbp-verify-filename"></span></p>' +
 			wpbpProgressMarkup() +
-			'<p class="wpbp-progress-status wpbp-verify-current-step"></p>' +
+			'<p role="status" aria-live="polite" class="wpbp-progress-status wpbp-verify-current-step"></p>' +
 			'<ul class="wpbp-verify-checklist"></ul>' +
 			'<div class="wpbp-verify-summary wpbp-is-hidden"></div>'
 		);
@@ -1566,7 +1677,7 @@
 		modal.$body.html(
 			'<p class="wpbp-modal-sub">' + wpbpTHtml( 'Please keep this window open while Wrensafe restores your site.' ) + '</p>' +
 			wpbpProgressMarkup() +
-			'<p class="wpbp-progress-status wpbp-restore-current-step"></p>' +
+			'<p role="status" aria-live="polite" class="wpbp-progress-status wpbp-restore-current-step"></p>' +
 			'<ul class="wpbp-verify-checklist wpbp-restore-checklist"></ul>'
 		);
 
@@ -1602,12 +1713,17 @@
 			var runningHit = false;
 
 			wpbpSetProgress( modal.$body, progress );
+			// The last step's text ("Checking that the restored site loads…") isn't left under "Restore completed".
 			modal.$body.find( '.wpbp-restore-current-step' ).text(
-				cancelled ? wpbpT( 'The restore was cancelled before anything on this site changed.' ) : ( job.current_step || job.status || '' )
+				cancelled ? wpbpT( 'The restore was cancelled before anything on this site changed.' ) : ( completed ? wpbpT( 'The restore finished.' ) : ( job.current_step || job.status || '' ) )
 			);
 
 			if ( cancelled ) {
 				modal.$modal.addClass( 'wpbp-modal-cancelled' ).find( '.wpbp-modal-title' ).text( wpbpT( 'Restore cancelled' ) );
+			} else if ( completed ) {
+				modal.$modal.addClass( 'wpbp-modal-success' ).find( '.wpbp-modal-title' ).text( wpbpAdmin.i18n.restoreDoneTitle || wpbpT( 'Restore completed' ) );
+			} else if ( failed ) {
+				modal.$modal.addClass( 'wpbp-modal-failed' ).find( '.wpbp-modal-title' ).text( wpbpT( 'Restore failed' ) );
 			}
 
 			components.forEach( function ( c ) {
@@ -1642,6 +1758,7 @@
 			}
 			cancelRequested = true;
 			$cancel.prop( 'disabled', true ).text( wpbpT( 'Cancelling…' ) );
+			modal.keepFocus();
 			modal.$body.find( '.wpbp-restore-current-step' ).text( wpbpT( 'Cancel requested — the restore will stop at the next safe point.' ) );
 			modal.onCancel();
 		} );
@@ -1662,6 +1779,7 @@
 			var $close = $( '<button type="button" class="button button-primary wpbp-modal-done"></button>' ).text( wpbpT( 'Close' ) );
 			modal.$footer.append( $close );
 			$close.on( 'click', modal.close );
+			modal.keepFocus( $close );
 		};
 		return modal;
 	}
@@ -1719,9 +1837,13 @@
 			];
 		}
 
+		// Only the steps this backup goes through: no "Encrypting backup" or "Copying to" when they're off.
 		function renderBackupChecklist( comps ) {
 			$checklist.empty();
 			comps.forEach( function ( c ) {
+				if ( ! c.on ) {
+					return;
+				}
 				var $li = $( '<li></li>' ).attr( 'data-key', c.key ).addClass( 'wpbp-verify-check-pending' );
 				$( '<span class="wpbp-verify-check-icon"></span>' ).text( c.on ? '⏳' : '➖' ).appendTo( $li );
 				$( '<span class="wpbp-verify-check-label"></span>' ).text( c.label ).appendTo( $li );
@@ -1747,7 +1869,10 @@
 			backupComps.forEach( function ( c ) {
 				var $li = $checklist.find( 'li[data-key="' + c.key + '"]' );
 				var $icon = $li.find( '.wpbp-verify-check-icon' );
-				if ( ! c.on || ( cancelled && progress < c.done ) ) {
+				if ( ! c.on ) {
+					return; // Not listed; the next listed step runs after the one before it.
+				}
+				if ( cancelled && progress < c.done ) {
 					$li.attr( 'class', 'wpbp-verify-check-skipped' );
 					$icon.text( '➖' );
 				} else if ( completed || progress >= c.done ) {
@@ -1773,11 +1898,12 @@
 		function openBackupModal( jobId ) {
 			cancelRequested = false;
 			lastPct = 0;
+			wpbpKeepPageOpen( 'backup', true );
 			modal = wpbpModal( { title: wpbpT( 'Creating backup' ), dismissable: false } );
 			modal.$body.html(
 				'<p class="wpbp-modal-sub">' + wpbpTHtml( 'Please keep this window open while Wrensafe creates your backup.' ) + '</p>' +
 				wpbpProgressMarkup() +
-				'<p class="wpbp-progress-status wpbp-backup-current-step"></p>' +
+				'<p role="status" aria-live="polite" class="wpbp-progress-status wpbp-backup-current-step"></p>' +
 				'<ul class="wpbp-verify-checklist wpbp-backup-checklist"></ul>'
 			);
 			$status = modal.$body.find( '.wpbp-backup-current-step' ).text( wpbpAdmin.i18n.starting || 'Starting…' );
@@ -1796,6 +1922,7 @@
 				}
 				cancelRequested = true;
 				$cancel.prop( 'disabled', true ).text( wpbpT( 'Cancelling…' ) );
+				modal.keepFocus();
 				showBackupCancelling();
 				$.post( wpbpAdmin.ajaxUrl, {
 					action: 'wpbp_backup_cancel',
@@ -1807,6 +1934,7 @@
 
 		// Replace the footer with terminal actions and unlock the modal (Part E).
 		function backupTerminalActions( buttons ) {
+			wpbpKeepPageOpen( 'backup', false );
 			$spinner.remove();
 			modal.$body.find( '.wpbp-modal-sub' ).remove(); // "Keep this window open" no longer applies.
 			modal.$footer.empty();
@@ -1824,6 +1952,8 @@
 				}
 				modal.$footer.append( $btn );
 			} );
+			// The Cancel button that had the focus is gone: the main action gets it.
+			modal.keepFocus( modal.$footer.find( '.button-primary' ).first() );
 		}
 
 		$button.on( 'click', function () {
@@ -1881,8 +2011,8 @@
 				} );
 
 				pollJob( jobId, encryptionPassword );
-			} ).fail( function () {
-				showError();
+			} ).fail( function ( xhr ) {
+				showError( wpbpXhrMessage( xhr ) );
 			} );
 		} );
 
@@ -1908,7 +2038,8 @@
 
 				if ( 'completed' === job.status ) {
 					$status.text( wpbpAdmin.i18n.backupComplete || 'Backup complete.' );
-					modal.$modal.addClass( 'wpbp-modal-success' );
+					modal.$modal.addClass( 'wpbp-modal-success' ).find( '.wpbp-modal-title' ).text( wpbpT( 'Backup completed' ) );
+					$status.after( wpbpBackupSkippedCallout( job.result ) );
 					$button.prop( 'disabled', false );
 					wpbpUpdateBackupCount( '+1' );
 					backupTerminalActions( [
@@ -1931,11 +2062,11 @@
 					pollJob( jobId, encryptionPassword );
 				}
 				pollRetry.failures = 0;
-			} ).fail( function () {
+			} ).fail( function ( xhr ) {
 				wpbpRetryLater( pollRetry, function () {
 					pollJob( jobId, encryptionPassword );
 				}, function () {
-					showError();
+					showError( wpbpXhrMessage( xhr ) );
 				}, function () {
 					$status.text( wpbpAdmin.i18n.connectionRetrying );
 				} );
@@ -2256,6 +2387,87 @@
 	}
 
 	/**
+	 * Activity Logs in the viewer's own time, like the backup lists (1.3.2). Each entry's time is shown in the
+	 * viewer's time zone and the entries are grouped again by the viewer's days ("Today", "Yesterday", then the date),
+	 * so a site kept in UTC doesn't put yesterday evening under today. When a time can't be read, the server's days stay.
+	 */
+	function initLocalTimeline() {
+		var $timeline = $( '#wpbp-timeline' );
+		var $days = $timeline.find( '.wpbp-tl-day' );
+		var items = [];
+		var readable = true;
+		var formats;
+
+		if ( ! $days.length || ! window.Intl || ! Intl.DateTimeFormat ) {
+			return;
+		}
+
+		$days.find( '.wpbp-tl-item' ).each( function () {
+			var date = new Date( $( this ).find( '.wpbp-tl-time' ).first().attr( 'data-utc' ) || '' );
+
+			if ( isNaN( date.getTime() ) ) {
+				readable = false;
+				return false;
+			}
+
+			items.push( { $el: $( this ), date: date } );
+		} );
+
+		if ( ! readable || ! items.length ) {
+			return;
+		}
+
+		try {
+			formats = {
+				time: new Intl.DateTimeFormat( undefined, { hour: 'numeric', minute: '2-digit' } ),
+				step: new Intl.DateTimeFormat( undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' } ),
+				day: new Intl.DateTimeFormat( undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' } )
+			};
+		} catch ( e ) { // eslint-disable-line no-unused-vars
+			return;
+		}
+
+		var dayKey = function ( date ) {
+			return date.getFullYear() + '-' + date.getMonth() + '-' + date.getDate();
+		};
+		var now = new Date();
+		var today = dayKey( now );
+		var yesterday = dayKey( new Date( now.getFullYear(), now.getMonth(), now.getDate() - 1 ) );
+		var $anchor = $days.first();
+		var $section = null;
+		var current = '';
+
+		// Newest first, as the server listed them: a new day starts a new section.
+		$.each( items, function ( i, item ) {
+			var key = dayKey( item.date );
+
+			item.$el.find( '.wpbp-tl-time' ).first().text( formats.time.format( item.date ) );
+
+			if ( key !== current ) {
+				current = key;
+				$section = $( '<section class="wpbp-tl-day"></section>' ).append(
+					$( '<h2 class="wpbp-tl-day-title"></h2>' ).text( today === key ? wpbpT( 'Today' ) : ( yesterday === key ? wpbpT( 'Yesterday' ) : formats.day.format( item.date ) ) ),
+					$( '<ol class="wpbp-tl-list"></ol>' )
+				);
+				$section.insertBefore( $anchor );
+			}
+
+			$section.children( '.wpbp-tl-list' ).append( item.$el );
+		} );
+
+		$days.remove();
+
+		// The steps inside each entry, to the second.
+		$timeline.find( 'time[data-seconds][data-utc]' ).each( function () {
+			var date = new Date( $( this ).attr( 'data-utc' ) );
+
+			if ( ! isNaN( date.getTime() ) ) {
+				$( this ).text( formats.step.format( date ) );
+			}
+		} );
+	}
+
+	/**
 	 * Render every <span class="wpbp-local-time" data-utc="…"> in the viewer's
 	 * own timezone using Intl (Part C). The server provides the canonical UTC
 	 * value and a site-timezone fallback (already in the element) for when JS or
@@ -2280,6 +2492,11 @@
 				var opts = '1' === $el.attr( 'data-with-time' )
 					? { dateStyle: 'medium', timeStyle: 'short' }
 					: { dateStyle: 'medium' };
+
+				// With the zone where a site-time setting sits beside it (Scheduled Backups: "7:00 AM GMT+5").
+				if ( '1' === $el.attr( 'data-with-zone' ) ) {
+					opts = { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' };
+				}
 				$el.text( new Intl.DateTimeFormat( undefined, opts ).format( date ) );
 			} catch ( e ) { // eslint-disable-line no-unused-vars
 				/* Keep the server-rendered fallback text. */
@@ -2328,16 +2545,8 @@
 
 			// Progress modal instead of a bottom-of-page bar.
 			restoreModal = wpbpRestoreModal( restoreMode );
-			restoreModal.onCancel = function () {
-				if ( ! restoreJobId ) {
-					return;
-				}
-				$.post( wpbpAdmin.ajaxUrl, {
-					action: 'wpbp_restore_cancel',
-					_wpbp_nonce: wpbpAdmin.nonce,
-					job_id: restoreJobId
-				} );
-			};
+			restoreModal.onCancel = requestRestoreCancel;
+			wpbpKeepPageOpen( 'restore', true );
 			var $wooToggle = $( '#wpbp-woo-safe-mode' );
 			var wooSafeMode = $wooToggle.length ? ( $wooToggle.is( ':checked' ) ? 1 : 0 ) : 1;
 
@@ -2351,8 +2560,8 @@
 					woo_safe_mode: wooSafeMode
 				} ).done( function () {
 					pollRestoreJob( restoreContext.jobId );
-				} ).fail( function () {
-					failRestore();
+				} ).fail( function ( xhr ) {
+					failRestore( wpbpXhrMessage( xhr ) );
 				} );
 			}
 
@@ -2370,12 +2579,23 @@
 
 				restoreJobId = response.data.id;
 				pollRestoreJob( response.data.id );
-			} ).fail( function () {
-				failRestore();
+			} ).fail( function ( xhr ) {
+				failRestore( wpbpXhrMessage( xhr ) );
 			} );
 		} );
 
 		var restoreRetry = {};
+
+		function requestRestoreCancel() {
+			if ( ! restoreJobId ) {
+				return;
+			}
+			$.post( wpbpAdmin.ajaxUrl, {
+				action: 'wpbp_restore_cancel',
+				_wpbp_nonce: wpbpAdmin.nonce,
+				job_id: restoreJobId
+			} );
+		}
 
 		function pollRestoreJob( jobId ) {
 			wpbpPauseSessionCheck();
@@ -2409,6 +2629,7 @@
 				}
 
 				if ( 'completed' === job.status ) {
+					wpbpKeepPageOpen( 'restore', false );
 					if ( restoreModal ) {
 						restoreModal.disableCancel();
 					}
@@ -2434,6 +2655,7 @@
 						restoreModal.finish();
 					}
 				} else if ( 'cancelled' === job.status ) {
+					wpbpKeepPageOpen( 'restore', false );
 					if ( restoreModal ) {
 						restoreModal.markCancelRequested();
 						restoreModal.update( job );
@@ -2445,16 +2667,19 @@
 					pollRestoreJob( jobId );
 				}
 				restoreRetry.failures = 0;
-			} ).fail( function () {
+			} ).fail( function ( xhr ) {
 				wpbpRetryLater( restoreRetry, function () {
 					pollRestoreJob( jobId );
 				}, function () {
-					failRestore();
+					// WordPress's own login check refused it (a bare -1 or 0, not a firewall's page): the restore's users replaced
+					// this login (after the swap) and this page has no key to go on.
+					failRestore( /^-?[01]$/.test( String( xhr.responseText || '' ).trim() ) ? wpbpAdmin.i18n.restoreSessionLost : wpbpXhrMessage( xhr ) );
 				} );
 			} );
 		}
 
 		function failRestore( message ) {
+			wpbpKeepPageOpen( 'restore', false );
 			if ( restoreModal ) {
 				restoreModal.disableCancel();
 				restoreModal.update( { status: 'failed', progress: 0, current_step: message || wpbpT( 'Restore failed.' ), error_message: message } );
@@ -2473,6 +2698,53 @@
 		initUrlImport();
 		initServerPathImport();
 		foreignImport = initForeignImport();
+		continueUnfinishedRestore();
+
+		/**
+		 * A restore stops when its page is left or reloaded (the browser runs its steps). Back on this page it
+		 * continues where it stopped (RestoreManager::unfinished(), since 1.3.2).
+		 */
+		function continueUnfinishedRestore() {
+			var job = $( '#wpbp-unfinished-restore' ).data( 'restore' );
+
+			if ( job && job.id ) {
+				resumeRestore( job );
+			}
+		}
+
+		function resumeRestore( job ) {
+			restoreContext = { jobId: job.id, backupId: null, encryptionPassword: '' };
+			restoreJobId = job.id;
+			restoreModal = wpbpRestoreModal( job.mode || 'full' );
+			restoreModal.onCancel = requestRestoreCancel;
+			restoreModal.$body.find( '.wpbp-modal-sub' ).text( wpbpT( 'This restore stopped when its page was closed or reloaded. It continues now: keep this window open until it finishes.' ) );
+			restoreModal.update( { status: 'running', progress: job.progress, current_step: job.current_step } );
+			wpbpKeepPageOpen( 'restore', true );
+
+			// Send nothing until nobody has run the restore for a while (12 s; 30 s where steps can't be locked): the step
+			// the closed page sent has ended, and a restore another window is running isn't taken over. Then take it over
+			// in one write (claim): of two pages asking at once, only one goes on (RestoreManager::resume_idle()).
+			var idleFor = function ( seconds ) {
+				window.setTimeout( function () {
+					$.post( wpbpAdmin.ajaxUrl, { action: 'wpbp_restore_poll', _wpbp_nonce: wpbpAdmin.nonce, job_id: job.id, claim: 1 } ).done( function ( response ) {
+						var state = response && response.success ? response.data : null;
+						var idle = state ? parseInt( state.idle, 10 ) || 0 : 0;
+						var needed = state ? parseInt( state.idle_needed, 10 ) || 30 : 30;
+
+						if ( ! state || 'running' !== state.status || state.claimed ) {
+							return pollRestoreJob( job.id ); // Ended meanwhile, or this page has it now: on from here.
+						}
+
+						restoreModal.update( state );
+						idleFor( idle >= needed ? needed : needed - idle ); // Another page has just taken it, or a step ran lately.
+					} ).fail( function () {
+						idleFor( 10 );
+					} );
+				}, Math.max( 1, seconds ) * 1000 );
+			};
+
+			idleFor( parseInt( job.wait, 10 ) || 0 );
+		}
 
 		if ( $importSourceGrid.length ) {
 			showImportSourceCard( $importSourceGrid.find( '.is-selected' ).data( 'value' ) || 'upload' );
@@ -3176,8 +3448,16 @@
 						: $( '<span class="wpbp-foreign-logo is-generic" aria-hidden="true"></span>' ).html( wpbpIcon( 'file' ) );
 					var files = 1 === set.files ? i18n.foundFile : wpbpFormat( i18n.foundFiles, wpbpNumber( set.files ) );
 					var $use = $( '<button type="button" class="button"></button>' ).text( i18n.foundUse );
+					var when = set.date;
 
-					$use.attr( 'aria-label', set.name + ', ' + set.date + ': ' + i18n.foundUse );
+					// In the viewer's time, as every backup list (the server's text is site time).
+					try {
+						if ( set.date_utc && window.Intl && Intl.DateTimeFormat && ! isNaN( new Date( set.date_utc ).getTime() ) ) {
+							when = new Intl.DateTimeFormat( undefined, { dateStyle: 'medium', timeStyle: 'short' } ).format( new Date( set.date_utc ) );
+						}
+					} catch ( e ) {} // eslint-disable-line no-empty
+
+					$use.attr( 'aria-label', set.name + ', ' + when + ': ' + i18n.foundUse );
 					$use.on( 'click', function () {
 						useFound( set, $use );
 					} );
@@ -3187,7 +3467,7 @@
 						.append(
 							$( '<span class="wpbp-found-text"></span>' )
 								.append( $( '<strong></strong>' ).text( set.name ) )
-								.append( $( '<span class="wpbp-found-meta"></span>' ).text( [ set.date, formatBytes( set.size ), files ].join( ' · ' ) ) )
+								.append( $( '<span class="wpbp-found-meta"></span>' ).text( [ when, formatBytes( set.size ), files ].join( ' · ' ) ) )
 								.append( $( '<code class="wpbp-found-folder"></code>' ).text( set.folder ) )
 						)
 						.append( $use )
@@ -3371,6 +3651,19 @@
 					$row: $row
 				} );
 			} );
+
+			// Restore in the Backup Browser: the review of that backup opens straight away (an encrypted backup asks
+			// for its password first). Not while a restore that stopped is carried on.
+			var $chosen = $localCard.find( 'tr.wpbp-row-highlight' ).first();
+
+			if ( $chosen.length && ! $( '#wpbp-unfinished-restore' ).length ) {
+				if ( 1 === parseInt( $chosen.attr( 'data-encrypted' ), 10 ) ) {
+					showLocalNotice( wpbpT( 'This backup is encrypted. Enter its password, then choose Review and restore.' ) );
+					$( '#wpbp-local-restore-password' ).trigger( 'focus' );
+				} else {
+					$chosen.find( '.wpbp-local-restore:not(:disabled)' ).trigger( 'click' );
+				}
+			}
 		}
 
 		/**
@@ -3425,8 +3718,13 @@
 			}
 			// WordPress's own files are only in full and files backups, and only restored over the same version.
 			var hasCore = hasFiles && -1 !== [ 'full', 'files' ].indexOf( manifest.backup_type || 'full' );
-			if ( hasCore && wpbpVersionNewer( metadata.wp_version, destination.wp, 2 ) ) {
-				notes.push( [ 'warning', 'alert', wpbpFormat( i18n.noteNewerWpFirst, metadata.wp_version, destination.wp ) ] );
+			// From a newer major WordPress: a full or files-only restore waits for the update (the card, not a note).
+			var needsWp = hasCore && wpbpVersionNewer( metadata.wp_version, destination.wp, 2 ) ? String( metadata.wp_version ).split( /[.-]/ ).slice( 0, 2 ).join( '.' ) : ''; // 7.2-RC3 → 7.2
+			var needsLabel = needsWp ? wpbpFormat( wpbpT( 'Needs WordPress %s' ), needsWp ) : '';
+			$( '#wpbp-update-first' ).prop( 'hidden', ! needsWp );
+			$( '#wpbp-update-first-text' ).text( needsWp ? wpbpFormat( wpbpT( 'This backup is from WordPress %1$s and this site runs %2$s. Full restore and Files only need the update; everything else in this backup can be restored now.' ), metadata.wp_version, destination.wp ) : '' );
+			if ( needsWp ) {
+				// The card says it.
 			} else if ( hasCore && metadata.wp_version && '' === destination.core ) {
 				// RestoreManager::core_version(): WordPress was updated while it was made, or its chain has several versions.
 				notes.push( [ 'info', 'shield', wpbpFormat( i18n.noteKeepsWpChain, destination.wp ) ] );
@@ -3502,9 +3800,15 @@
 				plugins: hasFiles && plugins.length > 0
 			};
 			var $modes = $( '#wpbp-restore-mode-grid .wpbp-selectable-card' );
+			$modes.find( '.wpbp-mode-needs' ).remove();
 			$modes.each( function () {
-				var ok = !! available[ $( this ).data( 'value' ) ];
-				$( this ).prop( 'disabled', ! ok ).attr( 'title', ok ? '' : i18n.modeUnavailable );
+				var mode = $( this ).data( 'value' );
+				var waits = !! needsWp && !! available[ mode ] && ( 'full' === mode || 'files' === mode );
+				var ok = !! available[ mode ] && ! waits;
+				$( this ).prop( 'disabled', ! ok ).toggleClass( 'is-waiting', waits ).attr( 'title', waits ? needsLabel : ( ok ? '' : i18n.modeUnavailable ) );
+				if ( waits ) {
+					$( this ).append( $( '<span class="wpbp-mode-needs"></span>' ).text( needsLabel ) );
+				}
 			} );
 			$modes.removeClass( 'is-selected' ).attr( 'aria-checked', 'false' );
 			$modes.filter( ':not(:disabled)' ).first().addClass( 'is-selected' ).attr( 'aria-checked', 'true' );
@@ -3517,6 +3821,11 @@
 			$summary.prop( 'hidden', false );
 			window.setTimeout( function () {
 				$( 'html, body' ).animate( { scrollTop: Math.max( 0, $summary.offset().top - 48 ) }, 250 );
+				// Keyboard and screen-reader users land on the review too.
+				var heading = $summary.find( '.wpbp-summary-title' ).attr( 'tabindex', '-1' )[ 0 ];
+				if ( heading ) {
+					heading.focus( { preventScroll: true } );
+				}
 			}, 50 );
 		}
 
@@ -4072,6 +4381,16 @@
 		}
 
 		function confirmReal( vals ) {
+			// An empty "Replace with" removes the text: say so, not "becomes “”".
+			if ( '' === vals.replace ) {
+				return wpbpConfirm( {
+					title: wpbpT( 'Remove from the database?' ),
+					message: wpbpFormat( wpbpT( 'Every “%s” in the selected tables is removed. This can only be undone by restoring a backup.' ), vals.search ),
+					confirmLabel: wpbpT( 'Remove now' ),
+					danger: true
+				} );
+			}
+
 			return wpbpConfirm( {
 				title: wpbpT( 'Replace in the database?' ),
 				message: wpbpFormat( wpbpT( 'Every “%1$s” in the selected tables becomes “%2$s”. This can only be undone by restoring a backup.' ), vals.search, vals.replace ),
@@ -4082,6 +4401,7 @@
 
 		function fail( message ) {
 			running = false;
+			wpbpKeepPageOpen( 'replace', false );
 			lockForm( false );
 			$title.text( wpbpT( 'Search & Replace stopped' ) );
 			$summary.empty().append( $( '<div class="wpbp-inline-notice is-error" role="alert"></div>' ).text( message || wpbpAdmin.i18n.genericError ) );
@@ -4091,6 +4411,7 @@
 			var $body = $results.find( 'tbody' ).empty();
 
 			running = false;
+			wpbpKeepPageOpen( 'replace', false );
 			lockForm( false );
 			previewed = data.dry_run && data.rows > 0 ? vals : null;
 			setProgress( 100, '' );
@@ -4136,6 +4457,7 @@
 
 		function start( dryRun, vals ) {
 			running = true;
+			wpbpKeepPageOpen( 'replace', ! dryRun );
 			previewed = null;
 			lockForm( true );
 			$actions.addClass( 'wpbp-is-hidden' );
@@ -4300,6 +4622,7 @@
 			$progress.prop( 'hidden', false );
 			wpbpSetProgress( $progress, 0 );
 			$status.text( wpbpAdmin.i18n.starting || 'Starting…' );
+			wpbpKeepPageOpen( 'run-now', true );
 
 			$.post( wpbpAdmin.ajaxUrl, {
 				action: 'wpbp_schedule_run_now',
@@ -4307,11 +4630,13 @@
 				id: $row.data( 'schedule-id' )
 			} ).done( function ( response ) {
 				if ( ! response.success ) {
+					wpbpKeepPageOpen( 'run-now', false );
 					return wpbpToast( response.data && response.data.message || wpbpAdmin.i18n.genericError, 'error' );
 				}
 
 				pollScheduleJob( response.data.id );
 			} ).fail( function ( xhr ) {
+				wpbpKeepPageOpen( 'run-now', false );
 				$progress.prop( 'hidden', true );
 				wpbpToast( wpbpXhrMessage( xhr ), 'error' );
 			} );
@@ -4324,6 +4649,7 @@
 				job_id: jobId
 			} ).done( function ( response ) {
 				if ( ! response.success ) {
+					wpbpKeepPageOpen( 'run-now', false );
 					return $status.text( response.data && response.data.message || wpbpAdmin.i18n.genericError );
 				}
 
@@ -4331,14 +4657,23 @@
 				wpbpSetProgress( $progress, job.progress );
 				$status.text( job.current_step || job.status );
 
+				if ( 'completed' === job.status || 'failed' === job.status || 'cancelled' === job.status ) {
+					wpbpKeepPageOpen( 'run-now', false );
+				}
+
 				if ( 'completed' === job.status ) {
-					$status.text( wpbpAdmin.i18n.backupComplete || 'Backup complete.' );
+					var skipped = parseInt( job.result && job.result.unreadable_files, 10 ) || 0;
+
+					$status.text( skipped
+						? ( 1 === skipped ? wpbpT( 'Backup complete, but one file the server doesn’t let this site open isn’t in it (see Activity Logs).' ) : wpbpFormat( wpbpT( 'Backup complete, but %s files the server doesn’t let this site open aren’t in it (see Activity Logs).' ), wpbpNumber( skipped ) ) )
+						: ( wpbpAdmin.i18n.backupComplete || 'Backup complete.' ) );
 				} else if ( 'failed' === job.status ) {
 					$status.text( job.error_message || wpbpAdmin.i18n.genericError );
 				} else {
 					pollScheduleJob( jobId );
 				}
 			} ).fail( function ( xhr ) {
+				wpbpKeepPageOpen( 'run-now', false );
 				$status.text( wpbpXhrMessage( xhr ) );
 			} );
 		}
@@ -4448,6 +4783,7 @@
 				var $count = $tile.find( '.wpbp-folder-count' );
 
 				$box.replaceWith( $fresh );
+				initLocalTimes(); // The found files' dates, in the viewer's time.
 
 				if ( ! response.data.count ) {
 					$count.remove();
@@ -4666,7 +5002,9 @@
 			var token = $( '#wpbp-mig-token' ).val();
 
 			$send.prop( 'disabled', true );
+			wpbpKeepPageOpen( 'migration', true );
 			$error.prop( 'hidden', true ).text( '' );
+			$status.siblings( '.wpbp-backup-skipped' ).remove();
 			$progress.prop( 'hidden', false );
 			wpbpSetProgress( $progress, 0 );
 			$status.text( wpbpT( 'Checking the receiving site and the key…' ) );
@@ -4730,6 +5068,8 @@
 						return failTransfer();
 					}
 
+					$status.after( wpbpBackupSkippedCallout( job.result ) );
+
 					// Listed for another try, without making it again.
 					$backup.find( 'option[value="new"]' ).after( $( '<option></option>' ).val( id ).text( wpbpFormat( wpbpT( 'Backup #%s, made for Direct Migration' ), id ) ) );
 					$backup.val( String( id ) );
@@ -4739,11 +5079,11 @@
 				} else {
 					pollBackup( jobId, dest, token );
 				}
-			} ).fail( function () {
+			} ).fail( function ( xhr ) {
 				wpbpRetryLater( backupRetry, function () {
 					pollBackup( jobId, dest, token );
 				}, function () {
-					failTransfer();
+					failTransfer( wpbpXhrMessage( xhr ) );
 				} );
 			} );
 		}
@@ -4788,6 +5128,7 @@
 				$status.text( job.current_step || job.status );
 
 				if ( 'completed' === job.status ) {
+					wpbpKeepPageOpen( 'migration', false );
 					$status.text( wpbpT( 'Transfer complete. On the destination site, open Wrensafe → Import / Restore → Local backup to review and restore it.' ) );
 					$send.prop( 'disabled', false );
 				} else if ( 'failed' === job.status ) {
@@ -4795,18 +5136,19 @@
 				} else {
 					pollTransfer( jobId );
 				}
-			} ).fail( function () {
+			} ).fail( function ( xhr ) {
 				// A dropped connection or a proxy timeout: the step may still be running; ask again shortly.
 				wpbpRetryLater( transferRetry, function () {
 					pollTransfer( jobId );
 				}, function () {
-					failTransfer();
+					failTransfer( wpbpXhrMessage( xhr ) );
 				} );
 			} );
 		}
 
 		// A problem is an error box with the reason, not a status line.
 		function failTransfer( message ) {
+			wpbpKeepPageOpen( 'migration', false );
 			$progress.prop( 'hidden', true );
 			$error.text( message || wpbpAdmin.i18n.genericError || 'An error occurred.' ).prop( 'hidden', false );
 			$send.prop( 'disabled', false );
@@ -4831,6 +5173,7 @@
 				job_id: jobId
 			} ).done( function ( response ) {
 				if ( ! response.success ) {
+					wpbpKeepPageOpen( 'staging', false );
 					return $status.text( response.data && response.data.message || wpbpAdmin.i18n.genericError );
 				}
 
@@ -4839,14 +5182,17 @@
 				$status.text( job.current_step || job.status );
 
 				if ( 'completed' === job.status ) {
+					wpbpKeepPageOpen( 'staging', false );
 					$status.text( wpbpT( 'Done.' ) );
 					window.location.reload();
 				} else if ( 'failed' === job.status ) {
+					wpbpKeepPageOpen( 'staging', false );
 					$status.text( job.error_message || wpbpAdmin.i18n.genericError );
 				} else {
 					pollStaging( jobId, $progress );
 				}
 			} ).fail( function ( xhr ) {
+				wpbpKeepPageOpen( 'staging', false );
 				$status.text( wpbpXhrMessage( xhr ) );
 			} );
 		}
@@ -4857,6 +5203,7 @@
 			$create.on( 'click', function () {
 				var $progress = $( '#wpbp-stg-progress' );
 				$progress.prop( 'hidden', false );
+				wpbpKeepPageOpen( 'staging', true );
 
 				$.post( wpbpAdmin.ajaxUrl, {
 					action: 'wpbp_staging_create',
@@ -4869,12 +5216,14 @@
 					staging_password: $( '#wpbp-stg-password' ).val()
 				} ).done( function ( response ) {
 					if ( ! response.success ) {
+						wpbpKeepPageOpen( 'staging', false );
 						$progress.prop( 'hidden', true );
 						return wpbpToast( response.data && response.data.message || wpbpAdmin.i18n.genericError, 'error' );
 					}
 
 					pollStaging( response.data.id, $progress );
 				} ).fail( function ( xhr ) {
+					wpbpKeepPageOpen( 'staging', false );
 					$progress.prop( 'hidden', true );
 					wpbpToast( wpbpXhrMessage( xhr ), 'error' );
 				} );
@@ -4890,6 +5239,7 @@
 			}
 
 			$progress.prop( 'hidden', false );
+			wpbpKeepPageOpen( 'staging', true );
 
 			$.post( wpbpAdmin.ajaxUrl, {
 				action: 'wpbp_staging_push_to_live',
@@ -4897,11 +5247,13 @@
 				staging_site_id: $card.data( 'staging-id' )
 			} ).done( function ( response ) {
 				if ( ! response.success ) {
+					wpbpKeepPageOpen( 'staging', false );
 					return wpbpToast( response.data && response.data.message || wpbpAdmin.i18n.genericError, 'error' );
 				}
 
 				pollStaging( response.data.id, $progress );
 			} ).fail( function ( xhr ) {
+				wpbpKeepPageOpen( 'staging', false );
 				wpbpToast( wpbpXhrMessage( xhr ), 'error' );
 			} );
 		} );

@@ -73,13 +73,13 @@ class Assets {
 					'viewLocalBackups'          => __( 'View backups', 'wrensafe' ),
 					'createAnotherBackup'       => __( 'Create another backup', 'wrensafe' ),
 					'backupDeleted'             => __( 'Backup deleted.', 'wrensafe' ),
-					'genericError'              => __( 'An error occurred.', 'wrensafe' ),
+					'genericError'              => __( 'Something went wrong. Try again; if it happens again, Activity Logs has the details.', 'wrensafe' ),
 					'saved'                     => __( 'Saved.', 'wrensafe' ),
 					'errorSaving'               => __( 'Error saving settings.', 'wrensafe' ),
 					'encryptedUploadTitle'      => __( 'Encrypted backup', 'wrensafe' ),
 					'encryptedUploadLabel'      => __( 'This backup is encrypted. Enter the password that was used when it was created:', 'wrensafe' ),
 					'encryptedUploadSubmit'     => __( 'Unlock backup', 'wrensafe' ),
-					'restoreSessionLost'        => __( 'The restore could not continue because this browser session is no longer authorized. Open Activity Logs for details. If the site is still in maintenance mode, use Settings → Advanced → Clear restore lock.', 'wrensafe' ),
+					'restoreSessionLost'        => __( 'The restore could not go on: this browser is no longer logged in. A database restore puts the backup’s user accounts in place, so log in with an account from the backup, then open Wrensafe → Import / Restore to finish the restore.', 'wrensafe' ),
 					'dismiss'                   => __( 'Dismiss', 'wrensafe' ),
 					'done'                      => __( 'Done.', 'wrensafe' ),
 					'confirmTitle'              => __( 'Are you sure?', 'wrensafe' ),
@@ -233,6 +233,33 @@ class Assets {
 						'Verifying backup'                 => __( 'Verifying backup', 'wrensafe' ),
 						'Verifying archive'                => __( 'Verifying archive', 'wrensafe' ),
 						'View logs'                        => __( 'View logs', 'wrensafe' ),
+						'One file isn’t in this backup'    => __( 'One file isn’t in this backup', 'wrensafe' ),
+						/* translators: %s: number of files */
+						'%s files aren’t in this backup'   => __( '%s files aren’t in this backup', 'wrensafe' ),
+						/* translators: %s: the file's path inside the site, for example wp-content/uploads/report.pdf */
+						'The server doesn’t let this site open %s. Everything else is in the backup. If you need this file, ask your host to make it readable.' => __( 'The server doesn’t let this site open %s. Everything else is in the backup. If you need this file, ask your host to make it readable.', 'wrensafe' ),
+						/* translators: %s: a list of file paths inside the site */
+						'The server doesn’t let this site open %s. Everything else is in the backup. If you need these files, ask your host to make them readable.' => __( 'The server doesn’t let this site open %s. Everything else is in the backup. If you need these files, ask your host to make them readable.', 'wrensafe' ),
+						/* translators: %s: number of further files */
+						'and %s more'                      => __( 'and %s more', 'wrensafe' ),
+						'See the details in Activity Logs' => __( 'See the details in Activity Logs', 'wrensafe' ),
+						'Backup complete, but one file the server doesn’t let this site open isn’t in it (see Activity Logs).' => __( 'Backup complete, but one file the server doesn’t let this site open isn’t in it (see Activity Logs).', 'wrensafe' ),
+						/* translators: %s: number of files */
+						'Backup complete, but %s files the server doesn’t let this site open aren’t in it (see Activity Logs).' => __( 'Backup complete, but %s files the server doesn’t let this site open aren’t in it (see Activity Logs).', 'wrensafe' ),
+						'Wrensafe is still working. If you leave this page, it stops.' => __( 'Wrensafe is still working. If you leave this page, it stops.', 'wrensafe' ),
+						'This backup is encrypted. Enter its password, then choose Review and restore.' => __( 'This backup is encrypted. Enter its password, then choose Review and restore.', 'wrensafe' ),
+						'This restore stopped when its page was closed or reloaded. It continues now: keep this window open until it finishes.' => __( 'This restore stopped when its page was closed or reloaded. It continues now: keep this window open until it finishes.', 'wrensafe' ),
+						'Continue the restore'             => __( 'Continue the restore', 'wrensafe' ),
+						/* translators: %s: a WordPress version, for example 7.2 */
+						'Needs WordPress %s'               => __( 'Needs WordPress %s', 'wrensafe' ),
+						/* translators: 1: the WordPress version the backup was made with, 2: this site's WordPress version */
+						'This backup is from WordPress %1$s and this site runs %2$s. Full restore and Files only need the update; everything else in this backup can be restored now.' => __( 'This backup is from WordPress %1$s and this site runs %2$s. Full restore and Files only need the update; everything else in this backup can be restored now.', 'wrensafe' ),
+						'The connection to the server was lost. Check your internet connection and try again.' => __( 'The connection to the server was lost. Check your internet connection and try again.', 'wrensafe' ),
+						'The server refused the request (403). A security plugin or the host’s firewall may have blocked it: try again, and if it happens again, check its log.' => __( 'The server refused the request (403). A security plugin or the host’s firewall may have blocked it: try again, and if it happens again, check its log.', 'wrensafe' ),
+						'The request was too large for the server (413). Ask your host to raise the upload size limit.' => __( 'The request was too large for the server (413). Ask your host to raise the upload size limit.', 'wrensafe' ),
+						'The server hit an error (500). Try again; if it happens again, Activity Logs or the server’s error log has the reason.' => __( 'The server hit an error (500). Try again; if it happens again, Activity Logs or the server’s error log has the reason.', 'wrensafe' ),
+						/* translators: %s: an HTTP status code, for example 504 */
+						'The server didn’t answer in time (%s). Try again in a moment.' => __( 'The server didn’t answer in time (%s). Try again in a moment.', 'wrensafe' ),
 						'Close'                            => __( 'Close', 'wrensafe' ),
 						'This backup is encrypted. Enter the password used when creating the backup to verify its contents.' => __( 'This backup is encrypted. Enter the password used when creating the backup to verify its contents.', 'wrensafe' ),
 						'Cancel'                           => __( 'Cancel', 'wrensafe' ),
@@ -249,6 +276,14 @@ class Assets {
 						'(done)'                           => __( '(done)', 'wrensafe' ),
 						'Skipped'                          => __( 'Skipped', 'wrensafe' ),
 						'Restore cancelled'                => __( 'Restore cancelled', 'wrensafe' ),
+						'Restore failed'                   => __( 'Restore failed', 'wrensafe' ),
+						'Today'                            => __( 'Today', 'wrensafe' ),
+						'Remove from the database?'        => __( 'Remove from the database?', 'wrensafe' ),
+						/* translators: %s: the text that is removed */
+						'Every “%s” in the selected tables is removed. This can only be undone by restoring a backup.' => __( 'Every “%s” in the selected tables is removed. This can only be undone by restoring a backup.', 'wrensafe' ),
+						'Remove now'                       => __( 'Remove now', 'wrensafe' ),
+						'The restore finished.'            => __( 'The restore finished.', 'wrensafe' ),
+						'Yesterday'                        => __( 'Yesterday', 'wrensafe' ),
 						'The restore was cancelled before anything on this site changed.' => __( 'The restore was cancelled before anything on this site changed.', 'wrensafe' ),
 						'Cancelling backup…'               => __( 'Cancelling backup…', 'wrensafe' ),
 						'Stopping the backup. This can take up to a minute while the current step finishes.' => __( 'Stopping the backup. This can take up to a minute while the current step finishes.', 'wrensafe' ),
@@ -355,7 +390,6 @@ class Assets {
 					/* translators: 1: the backup's WordPress version, 2: this site's WordPress version */
 					'noteNewerWp'               => __( 'This backup was made with WordPress %1$s, newer than this site’s %2$s. Update WordPress right after restoring.', 'wrensafe' ),
 					/* translators: 1: WordPress version of the backup, 2: WordPress version of this site */
-					'noteNewerWpFirst'          => __( 'This backup was made with WordPress %1$s, newer than this site’s %2$s. Update WordPress on this site first: a full or files-only restore won’t start until then.', 'wrensafe' ),
 					/* translators: 1: WordPress version of the backup, 2: WordPress version of this site */
 					'noteKeepsWp'               => __( 'This backup was made with WordPress %1$s. This site keeps its own WordPress %2$s: a restore never replaces it with another version.', 'wrensafe' ),
 					/* translators: %s: WordPress version of this site */

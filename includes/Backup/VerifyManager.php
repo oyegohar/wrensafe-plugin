@@ -254,7 +254,7 @@ class VerifyManager {
 		$state['progress']     = 18;
 		$state['current_step'] = __( 'Opening archive…', 'wrensafe' );
 
-		Logger::info( 'Verification started for backup #' . $backup_id . ' (' . $state['file_name'] . ').' );
+		Logger::info( 'Verification started for ' . $state['file_name'] . '.' );
 
 		self::save( $state );
 
@@ -890,12 +890,25 @@ class VerifyManager {
 
 		if ( self::STATUS_FAILED === $result_status ) {
 			$detail = ! empty( $state['errors'] ) ? ' ' . implode( '; ', array_slice( $state['errors'], 0, 10 ) ) : '';
-			Logger::warning( 'Verification failed for backup #' . $state['backup_id'] . ' (' . $state['file_name'] . '): ' . $message . $detail );
+			Logger::warning( 'Verification failed for ' . $state['file_name'] . ': ' . $message . $detail );
+		} elseif ( self::only_encrypted( $state ) ) {
+			// Encrypted, checked without its password: nothing is wrong, so not a warning (1.3.2, walkthrough).
+			Logger::info( 'Verification of ' . $state['file_name'] . ': it is encrypted, so it was checked as far as it can be without its password. Its contents are checked when it is restored with the password.' );
 		} elseif ( self::STATUS_WARNING === $result_status ) {
-			Logger::warning( 'Verification warning for backup #' . $state['backup_id'] . ' (' . $state['file_name'] . '): ' . $message );
+			Logger::warning( 'Verification warning for ' . $state['file_name'] . ': ' . $message );
 		} else {
-			Logger::info( 'Verification passed for backup #' . $state['backup_id'] . ' (' . $state['file_name'] . ').' );
+			Logger::info( 'Verification passed for ' . $state['file_name'] . '.' );
 		}
+	}
+
+	/**
+	 * The only "warning" of a check is that the backup is encrypted and was checked without its password: its contents
+	 * couldn't be read, and nothing is wrong. Logged as information, so an encrypted backup isn't "Needs a look".
+	 *
+	 * @param array<string,mixed> $state A verify job's state.
+	 */
+	public static function only_encrypted( array $state ): bool {
+		return ! empty( $state['needs_password'] ) && 1 === count( (array) ( $state['warnings'] ?? array() ) );
 	}
 
 	/**

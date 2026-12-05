@@ -278,10 +278,10 @@ class UploadAjax {
 			if ( ! hash_equals( $expected_checksum, $actual_checksum ) ) {
 				Logger::error(
 					sprintf(
-						'import_upload_failed: chunk checksum mismatch for %s at offset %d (user #%d).',
+						'import_upload_failed: a piece of %s arrived damaged (at byte %d, uploaded by %s).',
 						$meta['filename'] ?? '(unknown)',
 						$expected_offset,
-						get_current_user_id()
+						wp_get_current_user()->display_name
 					)
 				);
 				wp_send_json_error( array( 'message' => __( 'Upload failed: chunk checksum mismatch.', 'wrensafe' ) ), 400 );
@@ -316,13 +316,12 @@ class UploadAjax {
 		$part_path = self::part_path( $upload_id );
 
 		$filename = $meta['filename'] ?? '(unknown)';
-		$user     = get_current_user_id();
 
-		Logger::info( 'upload_finalize_started: assembling and validating ' . $filename . ' (user #' . $user . ').' );
+		Logger::info( 'upload_finalize_started: assembling and validating ' . $filename . ' (by ' . wp_get_current_user()->display_name . ').' );
 
 		// 1) Every chunk must have arrived.
 		if ( (int) $meta['received_bytes'] !== (int) $meta['total_size'] ) {
-			Logger::failed( 'upload_finalize_failed: incomplete upload of ' . $filename . ' — received ' . size_format( (int) $meta['received_bytes'] ) . ' of ' . size_format( (int) $meta['total_size'] ) . ' (user #' . $user . ').' );
+			Logger::failed( 'upload_finalize_failed: incomplete upload of ' . $filename . ' — received ' . size_format( (int) $meta['received_bytes'] ) . ' of ' . size_format( (int) $meta['total_size'] ) . ' (by ' . wp_get_current_user()->display_name . ').' );
 			wp_send_json_error( array( 'message' => __( 'Upload failed during final assembly: not all of the file was received. Please try uploading again.', 'wrensafe' ) ), 400 );
 		}
 
@@ -333,7 +332,7 @@ class UploadAjax {
 
 		if ( ! file_exists( $part_path ) || ! is_readable( $part_path ) ) {
 			self::discard_session( $upload_id );
-			Logger::failed( 'upload_finalize_failed: assembled file for ' . $filename . ' is missing or not readable (user #' . $user . ').' );
+			Logger::failed( 'upload_finalize_failed: assembled file for ' . $filename . ' is missing or not readable (by ' . wp_get_current_user()->display_name . ').' );
 			wp_send_json_error( array( 'message' => __( 'Upload failed: the assembled file is missing or not readable on the server.', 'wrensafe' ) ), 500 );
 		}
 
@@ -398,7 +397,7 @@ class UploadAjax {
 				)
 			);
 
-			Logger::info( 'upload_completed: ' . $filename . ' is encrypted — waiting for its password before preview (job #' . $job->id() . ', user #' . $user . ').' );
+			Logger::info( 'upload_completed: ' . $filename . ' is encrypted — waiting for its password before preview (job #' . $job->id() . ', by ' . wp_get_current_user()->display_name . ').' );
 
 			wp_send_json_error(
 				array(
@@ -414,7 +413,7 @@ class UploadAjax {
 			$reader->close();
 			self::discard_session( $upload_id );
 
-			Logger::failed( 'upload_archive_validation_failed: ' . $filename . ' — ' . $result['message'] . ( '' !== $detail ? ' [' . $detail . ']' : '' ) . ' (user #' . $user . ').' );
+			Logger::failed( 'upload_archive_validation_failed: ' . $filename . ' — ' . $result['message'] . ( '' !== $detail ? ' [' . $detail . ']' : '' ) . ' (by ' . wp_get_current_user()->display_name . ').' );
 			/* translators: %s: why the uploaded file is not a usable backup */
 			wp_send_json_error( array( 'message' => sprintf( __( 'The upload finished, but the file isn’t a usable backup: %s', 'wrensafe' ), $result['message'] ) ) );
 		}
@@ -426,7 +425,7 @@ class UploadAjax {
 		if ( null !== $missing_entry ) {
 			$reader->close();
 			self::discard_session( $upload_id );
-			Logger::failed( 'upload_archive_validation_failed: ' . $filename . ' — ' . $missing_entry . ' (user #' . $user . ').' );
+			Logger::failed( 'upload_archive_validation_failed: ' . $filename . ' — ' . $missing_entry . ' (by ' . wp_get_current_user()->display_name . ').' );
 			/* translators: %s: what is missing from the backup */
 			wp_send_json_error( array( 'message' => sprintf( __( 'The file isn’t a usable backup: %s', 'wrensafe' ), $missing_entry ) ) );
 		}
@@ -456,7 +455,7 @@ class UploadAjax {
 			)
 		);
 
-		Logger::success( 'upload_completed: ' . $filename . ' — ready to preview/restore (job #' . $job->id() . ').' );
+		Logger::success( 'upload_completed: ' . $filename . ' uploaded, ready to review and restore.' );
 
 		global $wpdb;
 
@@ -513,7 +512,7 @@ class UploadAjax {
 		$result = $reader->validate();
 
 		if ( ! $result['valid'] ) {
-			Logger::warning( 'upload_unlock_failed: job #' . $job_id . ' — ' . $result['message'] );
+			Logger::warning( 'upload_unlock_failed: ' . $result['message'], array(), $job_id );
 			wp_send_json_error(
 				array(
 					'message'           => $result['message'],
@@ -525,7 +524,7 @@ class UploadAjax {
 		$missing_entry = self::first_missing_structure_entry( $reader, $result['manifest'] );
 
 		if ( null !== $missing_entry ) {
-			Logger::failed( 'upload_archive_validation_failed: job #' . $job_id . ' — ' . $missing_entry );
+			Logger::failed( 'upload_archive_validation_failed: ' . $missing_entry, array(), $job_id );
 			/* translators: %s: what is missing from the backup */
 			wp_send_json_error( array( 'message' => sprintf( __( 'The file isn’t a usable backup: %s', 'wrensafe' ), $missing_entry ) ) );
 		}
@@ -598,7 +597,7 @@ class UploadAjax {
 
 		wp_delete_file( self::meta_path( $upload_id ) );
 
-		Logger::info( 'upload_completed: ' . $filename . ' added to an import of another plugin\'s backup (user #' . get_current_user_id() . ').' );
+		Logger::info( 'upload_completed: ' . $filename . ' added to an import of another plugin\'s backup (by ' . wp_get_current_user()->display_name . ').' );
 
 		wp_send_json_success(
 			array(

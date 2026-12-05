@@ -400,8 +400,11 @@ body.wpbp-su-open {
 	color: var(--wpbp-su-navy);
 }
 
-.wpbp-su-order.is-muted {
-	opacity: 0.6;
+/* One update chosen, so the order doesn't matter: quieter, still readable (5.46:1 on white, WCAG AA). */
+.wpbp-su-order.is-muted > legend,
+.wpbp-su-order.is-muted label,
+.wpbp-su-order.is-muted strong {
+	color: var(--wpbp-su-muted);
 }
 
 .wpbp-su-cache > span {

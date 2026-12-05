@@ -125,7 +125,7 @@ class StagingProtection {
 		$parts = explode( ':', (string) strtok( $line, "\n" ), 2 );
 
 		if ( 2 !== count( $parts ) || '' === $parts[0] || 0 !== strpos( $parts[1], '$2' ) ) {
-			Logger::warning( 'staging_protection_not_upgraded: staging site #' . (int) ( $site['id'] ?? 0 ) . ' is marked password-protected, but its password couldn’t be found to move it to the protection that works on every server. Delete the staging site and create it again with a password.' );
+			Logger::warning( 'staging_protection_not_upgraded: the staging site ' . (string) ( $site['url'] ?? '' ) . ' is marked password-protected, but its password couldn’t be found to move it to the protection that works on every server. Delete the staging site and create it again with a password.' );
 			return false;
 		}
 
@@ -133,7 +133,7 @@ class StagingProtection {
 			return false;
 		}
 
-		Logger::info( 'staging_protection_upgraded: staging site #' . (int) ( $site['id'] ?? 0 ) . ' is now protected by Wrensafe’s password guard, which works on every web server (it used .htaccess, which nginx ignores). Its user name and password are unchanged.' );
+		Logger::info( 'staging_protection_upgraded: the staging site ' . (string) ( $site['url'] ?? '' ) . ' is now protected by Wrensafe’s password guard, which works on every web server (it used .htaccess, which nginx ignores). Its user name and password are unchanged.' );
 
 		return true;
 	}

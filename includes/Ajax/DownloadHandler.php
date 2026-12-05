@@ -49,12 +49,12 @@ class DownloadHandler {
 		}
 
 		if ( ! empty( $backup['is_locked'] ) && ! Settings::get( 'allow_locked_backup_downloads', false ) ) {
-			Logger::warning( 'Blocked download of locked backup #' . $backup['id'] . ' (' . $backup['file_name'] . ').' );
+			Logger::warning( 'Blocked download of the locked backup ' . $backup['file_name'] . '.' );
 			wp_die( esc_html__( 'This backup is locked. Unlock it before downloading.', 'wrensafe' ), 403 );
 		}
 
 		if ( ! FileSystem::is_backup_file_path( (string) $backup['file_path'] ) ) {
-			Logger::error( 'Blocked download of backup #' . $backup['id'] . ': file path resolves outside the backups directory.' );
+			Logger::error( 'Blocked download of ' . $backup['file_name'] . ': its file path is outside the backups folder.' );
 			wp_die( esc_html__( 'Backup file not found.', 'wrensafe' ), 404 );
 		}
 

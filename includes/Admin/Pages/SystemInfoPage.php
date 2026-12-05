@@ -25,7 +25,7 @@ class SystemInfoPage extends AbstractPage {
 	}
 
 	protected function render_content(): void {
-		global $wp_version, $wpdb;
+		global $wp_version;
 
 		$result      = ( new HealthCheck() )->run();
 		$readiness   = MigrationAssistant::readiness(); // The same score as the Dashboard and the Migration Assistant.
@@ -82,7 +82,7 @@ class SystemInfoPage extends AbstractPage {
 				$rows = array(
 					__( 'WordPress version', 'wrensafe' )  => $wp_version,
 					__( 'PHP version', 'wrensafe' )        => PHP_VERSION,
-					__( 'MySQL version', 'wrensafe' )      => $wpdb->db_version(),
+					__( 'Database', 'wrensafe' )           => \WPBP\Utils\ServerInfo::database_label(),
 					__( 'Memory limit', 'wrensafe' )       => ini_get( 'memory_limit' ),
 					__( 'Max execution time', 'wrensafe' ) => ini_get( 'max_execution_time' ) . 's',
 					__( 'Upload max file size', 'wrensafe' ) => ini_get( 'upload_max_filesize' ),

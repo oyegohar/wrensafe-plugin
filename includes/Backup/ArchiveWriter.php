@@ -48,6 +48,9 @@ class ArchiveWriter {
 	 */
 	private const BATCH_MAX_BYTES = 104857600; // 100 MB.
 
+	/** Files left out as unreadable that the backup's log names one by one. */
+	private const UNREADABLE_LOGGED = 10;
+
 	/**
 	 * Initialize the resumable archive session: pick the destination path and
 	 * container backend, verify disk space, and store every cursor the
@@ -65,7 +68,7 @@ class ArchiveWriter {
 		$container_format = ( class_exists( '\ZipArchive' ) || ZipStreamWriter::available() ) ? 'zip' : ( class_exists( '\PharData' ) ? 'tar' : '' );
 
 		if ( '' === $container_format ) {
-			throw new \RuntimeException( esc_html__( 'No archive backend available on this server (ZipArchive or Phar is required).', 'wrensafe' ) );
+			throw new \RuntimeException( esc_html__( 'This server’s PHP can’t write a backup archive: it has none of the Zlib, Zip or Phar extensions. Ask your host to enable the PHP Zlib extension.', 'wrensafe' ) );
 		}
 
 		// Fail fast when the disk clearly can't hold the archive. total_size is
@@ -169,7 +172,7 @@ class ArchiveWriter {
 	private function close_container( $container ): void {
 		if ( $container instanceof \ZipArchive ) {
 			if ( ! $container->close() ) {
-				throw new \RuntimeException( esc_html__( 'The server failed to flush the backup archive to disk (zip close failed). The disk may be full or the file blocked.', 'wrensafe' ) );
+				throw new \RuntimeException( esc_html__( 'The server failed to finish writing the backup archive (zip close failed). The disk may be full or the file blocked. Free some disk space (old backups can be deleted in the Backup Browser) and try again.', 'wrensafe' ) );
 			}
 			return;
 		}
@@ -245,7 +248,7 @@ class ArchiveWriter {
 		}
 
 		if ( ! empty( $payload['aw_zip'] ) ) {
-			return $this->stream_files_batch( $manifest_path, $payload, $deadline );
+			return $this->stream_files_batch( $manifest_path, $payload, $deadline, $job->id() );
 		}
 
 		$handle = fopen( $manifest_path, 'r' );
@@ -278,6 +281,16 @@ class ArchiveWriter {
 			if ( ! is_array( $entry ) || empty( $entry['abs'] ) || ! file_exists( $entry['abs'] ) ) {
 				continue;
 			}
+
+			// A file the server won't open is left out with a warning, as in stream_files_batch().
+			$probe = @fopen( $entry['abs'], 'rb' ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- Reported in the backup's log instead of as a PHP warning.
+
+			if ( false === $probe ) {
+				$this->note_unreadable( $payload, (string) $entry['path'], UnreadableFileException::last_reason(), $job->id() );
+				continue;
+			}
+
+			fclose( $probe );
 
 			$entry_name = 'files/' . $entry['root'] . '/' . $entry['path'];
 			$container->addFile( $entry['abs'], $entry_name );
@@ -366,7 +379,7 @@ class ArchiveWriter {
 	 * deadline hits is paused and continued by the next request, so no
 	 * single file (a 2 GB video, say) has to fit into one request.
 	 */
-	private function stream_files_batch( string $manifest_path, array &$payload, float $deadline ): bool {
+	private function stream_files_batch( string $manifest_path, array &$payload, float $deadline, int $job_id ): bool {
 		$handle = fopen( $manifest_path, 'r' );
 
 		if ( false === $handle ) {
@@ -405,11 +418,29 @@ class ArchiveWriter {
 					$writer->abandon_pending();
 				}
 
+				// Deleted is normal (a cache file); locked is worth a line in the log.
+				if ( file_exists( $entry['abs'] ) ) {
+					$this->note_unreadable( $payload, (string) $entry['path'], '', $job_id );
+				}
+
 				$payload['aw_file_offset'] = ftell( $handle );
 				continue;
 			}
 
-			$sha = $writer->add_file( $entry['abs'], $entry_name, $deadline );
+			try {
+				$sha = $writer->add_file( $entry['abs'], $entry_name, $deadline );
+			} catch ( UnreadableFileException $e ) {
+				// The server said it could be read and then refused to open it (WP Engine's
+				// wp-content/mysql.sql, before 1.3.2 left it out). One file doesn't fail the
+				// whole backup: it's left out, and the backup's log says which and why.
+				if ( $writer->pending_name() === $entry_name ) {
+					$writer->abandon_pending();
+				}
+
+				$this->note_unreadable( $payload, (string) $entry['path'], $e->reason(), $job_id );
+				$payload['aw_file_offset'] = ftell( $handle );
+				continue;
+			}
 
 			if ( null === $sha ) {
 				// Paused mid-file: re-read this same line next request.
@@ -527,10 +558,16 @@ class ArchiveWriter {
 		clearstatcache( true, $payload['aw_dest'] );
 
 		if ( ! file_exists( $payload['aw_dest'] ) || (int) filesize( $payload['aw_dest'] ) <= 0 ) {
-			throw new \RuntimeException( esc_html__( 'The backup archive was not written to disk (empty or missing after packing). The server may have blocked the write or run out of space.', 'wrensafe' ) );
+			throw new \RuntimeException( esc_html__( 'The backup archive was not written to disk (empty or missing after packing). The server may have blocked the write or run out of space. Free some disk space (old backups can be deleted in the Backup Browser) and try again.', 'wrensafe' ) );
 		}
 
 		Logger::info( 'backup_archive_writer_completed: archive written (' . size_format( (int) filesize( $payload['aw_dest'] ) ) . ', ' . (int) $payload['aw_files_added'] . ' files packed).', array(), $job->id() );
+
+		$unreadable = (int) ( $payload['aw_unreadable'] ?? 0 );
+
+		if ( $unreadable > self::UNREADABLE_LOGGED ) {
+			Logger::warning( 'backup_files_unreadable: ' . ( $unreadable - self::UNREADABLE_LOGGED ) . ' more files could not be read and are not in this backup (' . $unreadable . ' in all; the first ' . self::UNREADABLE_LOGGED . ' are named above).', array(), $job->id() );
+		}
 	}
 
 	/**
@@ -578,6 +615,27 @@ class ArchiveWriter {
 		$random_id = strtolower( substr( wp_generate_password( 16, false, false ), 0, 12 ) );
 
 		return sprintf( '%s-%s-%s.wbp', $slug, gmdate( 'Ymd-His' ), $random_id );
+	}
+
+	/**
+	 * Count a file left out because the server won't let this site read it, and name it in the backup's log (the
+	 * first UNREADABLE_LOGGED; finish() says how many more). Before 1.3.2 such a file failed the whole backup.
+	 */
+	private function note_unreadable( array &$payload, string $path, string $reason, int $job_id ): void {
+		$payload['aw_unreadable']    = (int) ( $payload['aw_unreadable'] ?? 0 ) + 1;
+		$payload['unreadable_files'] = (int) ( $payload['unreadable_files'] ?? 0 ) + 1; // With the scanner's, for the screen.
+
+		if ( count( (array) ( $payload['unreadable_names'] ?? array() ) ) < 10 ) {
+			$payload['unreadable_names'][] = $path;
+		}
+
+		if ( $payload['aw_unreadable'] <= self::UNREADABLE_LOGGED ) {
+			Logger::warning(
+				'backup_file_unreadable: ' . $path . ' could not be read' . ( '' !== $reason ? ' (' . $reason . ')' : '' ) . ' and is not in this backup. The server doesn\'t let this site open it; if you need this file in your backups, ask your host to make it readable.',
+				array(),
+				$job_id
+			);
+		}
 	}
 
 	/**

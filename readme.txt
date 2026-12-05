@@ -5,7 +5,7 @@ Tags: backup, restore, migration, staging, clone
 Requires at least: 6.2
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.3.1
+Stable tag: 1.3.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -218,7 +218,7 @@ WordPress 6.2 or later and PHP 7.4 or later (PHP 8.3 or newer is recommended). T
 
 == Privacy ==
 
-Wrensafe stores backups on your own server and never sends them, or any usage data, to Wrensafe. Data leaves your site only when an administrator sets up or starts one of the features listed under External services, such as copying backups to their own remote storage. Backups can contain personal data (user accounts, orders, form entries), so download and store them as carefully as the site itself.
+Wrensafe stores backups on your own server and never sends them, or any usage data, to Wrensafe. Data leaves your site only when an administrator sets up or starts one of the features listed under External services, such as copying backups to their own remote storage. Backups can contain personal data (user accounts, orders, form entries), so download and store them as carefully as the site itself. Activity Logs record which user took some actions, by name or by user ID, such as uploading a backup, changing settings or clearing the logs.
 
 == External services ==
 
@@ -255,6 +255,27 @@ Wrensafe only contacts the services below, and only after a site administrator c
 16. The Dashboard widget: the newest backup, the next scheduled one, the off-site copy, and Back up now.
 
 == Changelog ==
+
+= 1.3.2 =
+* Fixed: on WP Engine every full backup failed with "A file could not be read while building the backup: files/root/wp-content/mysql.sql". That file is WP Engine's own copy of the database, made for its backups, and the site isn't allowed to open it. A database dump at wp-content/mysql.sql is now left out of backups on every host (a backup has its own database export), and so is WP Engine's private _wpeprivate folder.
+* Fixed: one file the server doesn't let the site open no longer fails the whole backup. It is left out with a warning when the backup is done: Create Backup and Direct Migration's "new full backup, made now" name the file, Scheduled Backups → Run now says how many, and Activity Logs lists them. Files that couldn't be read were already left out before, without a word; the warning now names them too.
+* Fixed: a host that refuses Wrensafe's index.php or .htaccess in a backup's temporary folder no longer fills debug.log with PHP warnings.
+* Improved: Restore in the Backup Browser opens the review of that backup straight away, without choosing it again on Import / Restore. An encrypted backup asks for its password first.
+* Improved: a restore whose page was closed or reloaded carries on when you come back to Import / Restore. Until then every admin screen says a restore didn't finish, with a button to continue it (visitors see the maintenance page meanwhile).
+* Improved: Wrensafe asks before you leave a page where a backup, restore, Run now, Search & Replace, Direct Migration or staging is still running, because leaving stops it.
+* Improved: a backup from a newer WordPress than this site's shows "Update WordPress first" in the review, with a button to Dashboard → Updates. Full restore and Files only wait for the update; everything else in the backup can be restored straight away.
+* Improved: error messages say what to do next (free some disk space, ask the host to turn on a PHP extension, check the storage address, see Activity Logs for the reason). When the server doesn't answer, the message says why: the connection was lost, a firewall or security plugin blocked the request, the upload was too large, or the server failed or took too long.
+* Improved: progress is announced by screen readers, and the keyboard moves to the review of a backup when it opens. The backup and restore windows end with "Backup completed", "Restore completed" or "Restore failed" in their title, and list only the steps the backup includes.
+* Improved: the upload areas on Import / Restore and the "Add to backups" buttons in the Backup Browser are named the way they look, for screen readers and voice control, and the order choice in Safe Updates stays readable when it doesn't apply.
+* Improved: in the backup, restore and Safe Updates windows the keyboard focus stays in the window when a button is removed or turned off (Cancel, the end of a run): it moves to the next button or to the window itself instead of falling behind it, and their progress bars have a name for screen readers.
+* Improved: Activity Logs, Rollback, Scheduled Backups and Staging show times in your own time zone, like the Backup Browser already did, and Activity Logs groups its entries by your days. On a site left in WordPress's default UTC, the same backup no longer shows two different times.
+* Improved: the summaries in Activity Logs and on the Dashboard name the backup file when they tell of backups, restores, Restore Tests, transfers and off-site copies ("Database backup made: site.wbp (170 KB).") instead of internal job and archive numbers.
+* Improved: Scheduled Backups says "Not scheduled yet" until a schedule is saved. Settings → Advanced offers to continue a restore that didn't finish before clearing its lock. The Dashboard counts only rollback points that can still roll back, an empty Backup Browser offers to create a backup, and file names keep their small letters in the Dashboard's activity list.
+* Fixed: Search & Replace showed this site's address in the "Replace with" box as an example that looked filled in; running it then removed the text it found. Examples now start with "e.g.", and an empty "Replace with" asks "Remove from the database?" first.
+* Fixed: on MariaDB 10 servers with PHP older than 8.0.16, System Info showed "MySQL 5.5.5" and an old-version warning. It shows MariaDB and its real version now.
+* Fixed: below 1280 pixels wide (phones, tablets, small laptops) the Settings menu became side-by-side columns cut off at the edge. It is one row of links again.
+* Improved: an encrypted backup checked without its password is no longer "Needs a look" in Activity Logs and on the Dashboard. The restore window ends with "The restore finished." Backups copied into the folder and other plugins' backups show their dates in your time zone, Scheduled Backups names the site's time zone next to "At" and shows the zone with each run time, and the Migration Assistant writes its scan date like every other date.
+* Fixed: for AI assistants (Settings → AI assistants), "Check links and media" checks the old address a migration recorded, as Fix Links does, and no longer replaces a check someone is running on Fix Links. Error texts an assistant reads leave out the database name and user, the site's and the backup folder's paths, and a custom table prefix.
 
 = 1.3.1 =
 * Fixed: on Windows servers (Laragon, XAMPP, WAMP and others) with PHP's zip extension turned on, uploading a .wbp backup on Import / Restore always failed at 100% with "The server could not check the uploaded file": Wrensafe still had the file open when it moved it into place, which Windows doesn't allow. Files that were just written are now also moved again for a moment while an antivirus scans them, and otherwise copied whole, so a full disk can't leave a half-written file.
@@ -343,15 +364,12 @@ The 1.2.5 fixes below come to WordPress.org with this version (1.2.5 was a priva
 * Changed: the plugin's WordPress.org page now has a short overview video.
 * Changed: the FAQ now explains that a restore leaves files added after the backup in place.
 
-= 1.2.5 =
-* Fixed: with "All at once", a Safe Updates run continued in the background (WP-Cron) could stop after installing updates and before checking them. On hosts where WP-Cron only runs every few minutes, visitors then got the site without those plugins until the next run. A background step now keeps going for up to 150 seconds more so it can check what it installed, and keeps its lock while it runs, also while it waits for a download or a site check.
-* Fixed: if a background Safe Updates step ended early (PHP's time or memory limit, or an exit), nothing continued the run. It now continues on the next WP-Cron run, usually within about a minute, or about six minutes later if the host killed the request outright. If steps are cut off at the same point three times in a row, the run stops and puts back any update it couldn't check (if that is cut off too, the run stops without trying again: an update being rolled back is handled as when a rollback fails, which keeps the site working and deactivates a plugin if needed, and every update left unchecked is named for you to check).
-* Fixed: a background run waiting for your decision (when an add-on asks for it) or for another request's step no longer starts a WP-Cron request on every page view; it waits until you decide, or looks again every 30 seconds.
-* Fixed: on a password-protected staging site whose page caching couldn't be turned off automatically (WP_CACHE set in an unusual way or outside its wp-config.php), pages cached earlier were kept. They are deleted now, and the Activity Log says how to turn caching off.
-
 Older versions are in the [full changelog](https://plugins.svn.wordpress.org/wrensafe/trunk/changelog.txt), and under Changelog in the header of every Wrensafe screen.
 
 == Upgrade Notice ==
+
+= 1.3.2 =
+Fixes full backups on WP Engine (wp-content/mysql.sql); a file the server won't let the site read is left out with a warning. Restores carry on after a reload, Restore in the Backup Browser opens the review at once, and a backup from a newer WordPress says what can be restored now.
 
 = 1.3.1 =
 Restores now keep this site's own WordPress version. Fixes restores between WordPress versions that could take a site down, Windows uploads and large FTPS copies. Direct Migration keys stay on screen; backups copied into the backups folder show up.

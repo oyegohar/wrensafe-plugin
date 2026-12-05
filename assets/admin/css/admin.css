@@ -4505,6 +4505,15 @@
 	gap: 2px;
 }
 
+/* Below 1280 px the Settings menu is one row of links (see the media rule above): the rule just before this one is
+   more specific, so it says so again here (it made side-by-side columns, cut off on phones and tablets). */
+@media (max-width: 1279px) {
+
+	.wpbp-wrap .wpbp-settings-nav-group {
+		display: contents;
+	}
+}
+
 .wpbp-wrap .wpbp-settings-nav-link {
 	justify-content: flex-start;
 	text-align: start;
@@ -5549,6 +5558,11 @@
 	font-size: var(--wpbp-text-xl);
 	font-weight: var(--wpbp-weight-semibold);
 	line-height: var(--wpbp-leading-tight);
+}
+
+/* Focused by the script when the review opens, so keyboard and screen-reader users start there. It isn't a control: no ring. */
+.wpbp-wrap .wpbp-summary .wpbp-summary-title:focus {
+	outline: none;
 }
 
 .wpbp-wrap .wpbp-summary-sub {
@@ -7367,4 +7381,88 @@ body.wpbp-modal-open {
 
 .wpbp-wrap .wpbp-mig-keys-table .wpbp-mig-key-row:not(.is-active) code {
 	color: var(--wpbp-neutral-text);
+}
+
+/* A backup from a newer WordPress (1.3.2): update first; the parts that don't need it can be restored now. */
+.wpbp-wrap .wpbp-update-first {
+	display: flex;
+	align-items: center;
+	gap: var(--wpbp-space-4);
+	margin: var(--wpbp-space-5) 0 0;
+	padding: var(--wpbp-space-4) var(--wpbp-space-5);
+	border: 1px solid var(--wpbp-brand-200);
+	border-radius: var(--wpbp-radius-lg);
+	background: linear-gradient(135deg, var(--wpbp-brand-50) 0%, var(--wpbp-surface) 75%);
+}
+
+.wpbp-wrap .wpbp-update-first[hidden] {
+	display: none;
+}
+
+.wpbp-wrap .wpbp-update-first-icon {
+	display: flex;
+	flex: none;
+	align-items: center;
+	justify-content: center;
+	width: 44px;
+	height: 44px;
+	border-radius: var(--wpbp-radius-md);
+	background: var(--wpbp-tile-gloss), var(--wpbp-tile-cobalt);
+	box-shadow: var(--wpbp-tile-shadow);
+	color: #fff;
+}
+
+.wpbp-wrap .wpbp-update-first-body {
+	flex: 1 1 auto;
+	min-width: 0;
+}
+
+.wpbp-wrap .wpbp-update-first-title {
+	margin: 0 0 2px;
+	color: var(--wpbp-text);
+	font-size: var(--wpbp-text-lg);
+	font-weight: 700;
+}
+
+.wpbp-wrap .wpbp-update-first-text {
+	margin: 0;
+	color: var(--wpbp-text-secondary);
+	font-size: var(--wpbp-text-md);
+}
+
+.wpbp-wrap .wpbp-update-first-button {
+	flex: none;
+}
+
+/* Full restore and Files only wait for the update: readable, not faded like an option the backup can't do. */
+.wpbp-wrap .wpbp-restore-modes .wpbp-selectable-card.is-waiting:disabled {
+	opacity: 1;
+}
+
+.wpbp-wrap .wpbp-selectable-card > span.wpbp-mode-needs {
+	grid-column: 2;
+	justify-self: start;
+	margin-top: 6px;
+	padding: 2px 9px;
+	border: 1px solid var(--wpbp-warning-border);
+	border-radius: 999px;
+	background: var(--wpbp-warning-bg);
+	color: var(--wpbp-warning-text);
+	font-size: 11px;
+	font-weight: 600;
+	line-height: 16px;
+	white-space: nowrap;
+}
+
+@media screen and (max-width: 782px) {
+
+	.wpbp-wrap .wpbp-update-first {
+		flex-wrap: wrap;
+	}
+}
+
+/* Scheduled Backups: a suggested schedule that hasn't been saved yet (1.3.2). */
+.wpbp-wrap .wpbp-schedule-form .wpbp-sch-unsaved {
+	margin-top: 6px;
+	color: var(--wpbp-warning-text);
 }

@@ -432,14 +432,16 @@
 		var $progress = $box.find( '.wpbp-su-progress' );
 
 		if ( ! $progress.length ) {
+			var countId = 'wpbp-su-count-' + Math.random().toString( 36 ).slice( 2, 10 );
+
 			$box.empty().append(
 				$( '<div class="wpbp-su-now"></div>' ).append(
 					$( '<div class="wpbp-su-now-top"></div>' ).append(
-						$( '<span class="wpbp-su-now-count"></span>' ),
+						$( '<span class="wpbp-su-now-count"></span>' ).attr( 'id', countId ),
 						$( '<span class="wpbp-su-now-percent" aria-hidden="true"></span>' )
 					),
 					$( '<p class="wpbp-su-step"></p>' ),
-					$( '<div class="wpbp-su-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100"><span class="wpbp-su-progress-fill"></span></div>' ),
+					$( '<div class="wpbp-su-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100"><span class="wpbp-su-progress-fill"></span></div>' ).attr( 'aria-labelledby', $box.closest( '[role="dialog"]' ).attr( 'aria-labelledby' ) || countId ), // A name for screen readers: the window's title, or the count on the page.
 					$( '<p class="wpbp-su-tally" aria-hidden="true"></p>' )
 				),
 				$( '<p class="wpbp-su-run-idle" hidden></p>' ),
@@ -854,6 +856,11 @@
 		} );
 
 		$( document ).on( 'keydown.wpbpSu', function ( event ) {
+			// A Wrensafe confirm open on top of this window (Roll back to …) answers the keys itself.
+			if ( $( '.wpbp-modal-overlay' ).length ) {
+				return;
+			}
+
 			if ( 'Escape' === event.key ) {
 				win.close();
 			}
@@ -863,6 +870,13 @@
 				var $focusable = $modal.find( 'button:visible, a[href]:visible, input:visible' ).filter( ':not([disabled])' );
 				var first = $focusable.first()[ 0 ];
 				var last = $focusable.last()[ 0 ];
+
+				// Focus dropped out of the window (the buttons under it were replaced): back in first.
+				if ( first && ! $.contains( $modal[ 0 ], document.activeElement ) ) {
+					first.focus();
+					event.preventDefault();
+					return;
+				}
 
 				if ( event.shiftKey && document.activeElement === first ) {
 					last.focus();
@@ -1039,6 +1053,7 @@
 		win.$sub.text( run.modeName || '' );
 		win.$body.empty().append( $run );
 		win.$foot.empty().append( $stop, $close );
+		$close.trigger( 'focus' ); // The button that started the run is gone with the old footer.
 
 		// The plugin list on the screen behind is out of date after the run.
 		win.onClose = function () {

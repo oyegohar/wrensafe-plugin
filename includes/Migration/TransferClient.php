@@ -101,7 +101,7 @@ class TransferClient {
 			}
 		} catch ( \Throwable $e ) {
 			$message = Errors::text( $e );
-			Logger::error( 'Migration transfer #' . $job->id() . ' failed: ' . $message, array(), $job->id() );
+			Logger::error( 'migration_transfer_failed: Sending the backup failed: ' . $message, array(), $job->id() );
 			$job->mark_failed( $message );
 		}
 	}
@@ -503,7 +503,7 @@ class TransferClient {
 		if ( $raw && in_array( $code, array( 400, 403, 406, 411, 415, 501 ), true ) && ( ! array_key_exists( 'message', $answer ) || 'rest_missing_callback_param' === ( $answer['code'] ?? '' ) ) ) {
 			$payload['raw_chunks'] = false;
 			$job->set_payload( $payload );
-			Logger::warning( 'Migration transfer #' . $job->id() . ': the receiving site refused a chunk sent as the raw request body (HTTP ' . $code . '); sending the chunks as a form instead.', array(), $job->id() );
+			Logger::warning( 'migration_transfer_retry: the receiving site refused a piece sent as the raw request body (HTTP ' . $code . '); sending the pieces as a form instead.', array(), $job->id() );
 			return;
 		}
 
@@ -650,7 +650,7 @@ class TransferClient {
 
 		$job->mark_completed( array( 'backup_id' => $payload['backup_id'] ) );
 
-		Logger::info( 'Migration transfer #' . $job->id() . ' completed.', array(), $job->id() );
+		Logger::info( 'migration_transfer_completed: ' . BackupsRepository::describe( (int) $payload['backup_id'] ) . ' sent to ' . untrailingslashit( (string) $payload['destination_url'] ) . '.', array(), $job->id() );
 	}
 }
 

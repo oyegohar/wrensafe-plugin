@@ -43,7 +43,7 @@ class LogsExport {
 		}
 
 		\WPBP\Core\Database\LogsRepository::clear();
-		Logger::warning( 'Activity logs cleared by user #' . get_current_user_id() . '.' );
+		Logger::warning( 'Activity logs cleared by ' . wp_get_current_user()->display_name . '.' );
 
 		wp_safe_redirect( admin_url( 'admin.php?page=wrensafe-logs&cleared=1' ) );
 		exit;
@@ -99,7 +99,7 @@ class LogsExport {
 			'recent_logs'       => Logger::get_recent_entries( 300 ),
 		);
 
-		Logger::info( 'Debug bundle exported by user #' . get_current_user_id() . '.' );
+		Logger::info( 'Debug bundle exported by ' . wp_get_current_user()->display_name . '.' );
 
 		$this->stream_json( 'wpbp-debug-bundle-' . gmdate( 'Ymd-His' ) . '.json', $bundle );
 	}

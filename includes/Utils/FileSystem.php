@@ -340,16 +340,19 @@ class FileSystem {
 			return;
 		}
 
+		// A host may refuse some of these files: WP Engine refused index.php and .htaccess in a backup's temporary
+		// folder (1.3.1), which wrote two PHP warnings to debug.log on every backup. The folders above, written
+		// before, still have theirs; the warnings help nobody, so a refused file is left out quietly.
 		if ( ! file_exists( $dir . 'index.php' ) ) {
-			file_put_contents( $dir . 'index.php', self::INDEX_PHP );
+			@file_put_contents( $dir . 'index.php', self::INDEX_PHP ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- See above.
 		}
 
 		if ( ! file_exists( $dir . '.htaccess' ) || self::has_old_htaccess( $dir ) ) {
-			file_put_contents( $dir . '.htaccess', self::HTACCESS );
+			@file_put_contents( $dir . '.htaccess', self::HTACCESS ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- See above.
 		}
 
 		if ( ! file_exists( $dir . 'web.config' ) ) {
-			file_put_contents( $dir . 'web.config', self::WEB_CONFIG );
+			@file_put_contents( $dir . 'web.config', self::WEB_CONFIG ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- See above.
 		}
 	}
 

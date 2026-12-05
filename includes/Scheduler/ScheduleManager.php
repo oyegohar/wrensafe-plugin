@@ -274,7 +274,7 @@ class ScheduleManager {
 
 		foreach ( $to_delete as $backup ) {
 			if ( ! self::delete_backup( $backup ) ) {
-				Logger::error( 'Retention cleanup skipped backup #' . $backup['id'] . ': file path resolves outside the backups directory.' );
+				Logger::error( 'Retention cleanup skipped ' . $backup['file_name'] . ': its file path is outside the backups folder.' );
 				continue;
 			}
 			++$removed;

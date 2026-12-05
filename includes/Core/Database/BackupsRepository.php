@@ -45,6 +45,20 @@ class BackupsRepository {
 		return $row ? $row : null;
 	}
 
+	/**
+	 * A backup as Activity Logs names it: "localhost-20261203-014133-ckk3.wbp (202 MB)". The internal number only
+	 * when the record is gone.
+	 */
+	public static function describe( int $id, bool $with_size = true ): string {
+		$row = $id > 0 ? self::find( $id ) : null;
+
+		if ( null === $row || '' === (string) ( $row['file_name'] ?? '' ) ) {
+			return 'backup #' . $id;
+		}
+
+		return (string) $row['file_name'] . ( $with_size && (int) ( $row['size'] ?? 0 ) > 0 ? ' (' . size_format( (int) $row['size'] ) . ')' : '' );
+	}
+
 	public static function update( int $id, array $data ): void {
 		global $wpdb;
 

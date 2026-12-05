@@ -60,7 +60,14 @@ class BackupBrowserPage extends AbstractPage {
 			</h2>
 			<?php \WPBP\Backup\FolderBackups::render( 'browser' ); ?>
 			<?php if ( empty( $backups ) ) : ?>
-				<p><?php esc_html_e( 'No backups yet. Create one from the Create Backup page.', 'wrensafe' ); ?></p>
+				<div class="wpbp-empty">
+					<span class="dashicons dashicons-archive" aria-hidden="true"></span>
+					<p class="wpbp-empty-title"><?php esc_html_e( 'No backups yet', 'wrensafe' ); ?></p>
+					<p class="wpbp-empty-text"><?php esc_html_e( 'Backups you make, upload or receive from another site are listed here.', 'wrensafe' ); ?></p>
+					<?php if ( \WPBP\Security\CapabilityManager::current_user_can( \WPBP\Security\CapabilityManager::CREATE_BACKUPS ) ) : ?>
+						<a class="button button-primary" href="<?php echo esc_url( self::page_url( 'wrensafe-backup' ) ); ?>"><?php esc_html_e( 'Create backup', 'wrensafe' ); ?></a>
+					<?php endif; ?>
+				</div>
 			<?php else : ?>
 				<p class="description wpbp-verify-help">
 					<?php esc_html_e( 'Verify checks the backup archive, manifest, database files, and file checksums to confirm the backup is not corrupted before restore.', 'wrensafe' ); ?>

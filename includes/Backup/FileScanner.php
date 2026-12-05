@@ -294,6 +294,13 @@ class FileScanner {
 			return 'config';
 		}
 
+		// WP Engine's own files (since 1.3.2): wp-content/mysql.sql is the copy of the database the host makes for
+		// its backups. It can't be opened by the site there, which failed every full backup, and a backup has its own
+		// database export. _wpeprivate holds the host's settings for this server.
+		if ( $this->is_host_file( $absolute ) ) {
+			return 'host';
+		}
+
 		foreach ( explode( '/', $relative_path ) as $segment ) {
 			if ( in_array( $segment, $this->excluded_dir_names(), true ) ) {
 				return 'dir';
@@ -343,6 +350,12 @@ class FileScanner {
 		}
 
 		return '';
+	}
+
+	/** Whether a normalized absolute path is one of WP Engine's own files (see exclusion_reason()). */
+	private function is_host_file( string $absolute ): bool {
+		return trailingslashit( wp_normalize_path( Paths::content_dir() ) ) . 'mysql.sql' === $absolute
+			|| 0 === strpos( $absolute, trailingslashit( wp_normalize_path( Paths::root() ) ) . '_wpeprivate/' );
 	}
 
 	/**
@@ -437,6 +450,14 @@ class FileScanner {
 
 					if ( is_file( $absolute ) && is_readable( $absolute ) ) {
 						$this->consider_file( $root_key, $relative, $absolute, $manifest_handle, $baseline_checksums, $cursor );
+					} elseif ( is_file( $absolute ) && '' === $this->exclusion_reason( $relative, $absolute ) ) {
+						// A file this site may not read is left out, as before; since 1.3.2 the backup's log says
+						// which (BackupManager), instead of leaving it out without a word.
+						$cursor['unreadable'] = (int) ( $cursor['unreadable'] ?? 0 ) + 1;
+
+						if ( count( (array) ( $cursor['unreadable_names'] ?? array() ) ) < 10 ) {
+							$cursor['unreadable_names'][] = $relative;
+						}
 					}
 
 					// Huge folders (50k thumbnails, or hashing for an
@@ -499,6 +520,17 @@ class FileScanner {
 		if ( '' !== $reason ) {
 			++$this->excluded_count;
 			$this->excluded_size += $size;
+
+			$host_kind = 'mysql.sql' === basename( $absolute ) ? 'database' : 'private';
+
+			if ( 'host' === $reason && empty( $cursor['host_logged'][ $host_kind ] ) ) {
+				$cursor['host_logged'][ $host_kind ] = true;
+				Logger::info(
+					'database' === $host_kind
+						? 'host_file_excluded: ' . $relative . ' is not included in the backup (a host\'s copy of the database, as WP Engine makes for its own backups; this backup has its own database export).'
+						: 'host_file_excluded: _wpeprivate is not included in the backup (WP Engine\'s private settings for this server).'
+				);
+			}
 
 			if ( 'config' === $reason && empty( $cursor['config_logged'] ) ) {
 				$cursor['config_logged'] = true;

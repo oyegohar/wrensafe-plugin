@@ -105,7 +105,7 @@ class DashboardPage extends AbstractPage {
 		$last_full_fact = $latest_full
 			? sprintf(
 				/* translators: 1: relative time, 2: archive size */
-				__( 'Last full backup %1$s · %2$s · Completed', 'wrensafe' ),
+				__( 'Last full backup: %1$s · %2$s · Completed', 'wrensafe' ),
 				self::relative( $latest_full['created_at'] ),
 				size_format( (int) $latest_full['size'] )
 			)
@@ -206,7 +206,7 @@ class DashboardPage extends AbstractPage {
 		// The Migration Assistant's score and warnings: the same numbers there and on System Info.
 		$readiness = MigrationAssistant::readiness();
 		$warnings  = count( $readiness['warnings'] );
-		$points    = count( RestorePointsRepository::list_all( 200 ) );
+		$points    = RestorePointsRepository::count_usable(); // Not the ones whose backup was deleted: they can't roll back.
 
 		$next_schedule = null;
 		foreach ( SchedulesRepository::list_all() as $schedule ) {
@@ -396,7 +396,7 @@ class DashboardPage extends AbstractPage {
 					<?php foreach ( $entries as $entry ) : ?>
 						<?php
 						list( $tone, $icon ) = $icons[ (string) $entry['level'] ] ?? array( 'is-neutral', 'dashicons-marker' );
-						$message             = ucfirst( (string) preg_replace( '/^[a-z0-9_]+:\s+/', '', (string) $entry['message'] ) );
+						$message             = \WPBP\Admin\ActivityTimeline::sentence( (string) $entry['message'] ); // A file name keeps its small letter.
 						$when                = (string) $entry['created_at'];
 						?>
 						<li class="wpbp-list-item">

@@ -74,7 +74,7 @@ class PushToLive {
 					$job->mark_failed( __( 'Unknown push phase.', 'wrensafe' ) );
 			}
 		} catch ( \Throwable $e ) {
-			Logger::error( 'Staging push job #' . $job->id() . ' failed: ' . Errors::text( $e ), array(), $job->id() );
+			Logger::error( 'staging_push_failed: Pushing the staging site to the live site failed: ' . Errors::text( $e ), array(), $job->id() );
 			$job->mark_failed( Errors::text( $e ) );
 		}
 	}
